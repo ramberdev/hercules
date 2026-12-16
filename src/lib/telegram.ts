@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+
+/** unknown — добавить можно, но Telegram не знает, есть ли уже иконка. */
+type HomeIcon = 'unsupported' | 'unknown' | 'added' | 'missed'
 
 /** Нужная нам часть window.Telegram.WebApp. */
 interface WebApp {
@@ -14,6 +17,8 @@ interface WebApp {
   disableClosingConfirmation: () => void
   onEvent: (e: string, fn: () => void) => void
   offEvent: (e: string, fn: () => void) => void
+  addToHomeScreen: () => void
+  checkHomeScreenStatus: (done: (status: HomeIcon) => void) => void
   BackButton: { show: () => void; hide: () => void; onClick: (fn: () => void) => void }
   HapticFeedback: {
     impactOccurred: (s: 'light' | 'medium' | 'heavy') => void
@@ -92,6 +97,25 @@ export const useBack = (onBack: () => void, active = true) => {
       if (!backStack.length) app?.BackButton.hide()
     }
   }, [active])
+}
+
+/** Иконка мини-приложения на экране телефона. null — добавить нельзя или она уже есть. */
+export const useHomeIcon = (onAdded: () => void): (() => void) | null => {
+  const [status, setStatus] = useState<HomeIcon>('unsupported')
+  const done = useRef(onAdded)
+  useEffect(() => { done.current = onAdded })
+  useEffect(() => {
+    if (!app?.isVersionAtLeast('8.0')) return
+    const tg = app
+    const added = () => {
+      setStatus('added')
+      done.current()
+    }
+    tg.onEvent('homeScreenAdded', added)
+    tg.checkHomeScreenStatus(setStatus)
+    return () => tg.offEvent('homeScreenAdded', added)
+  }, [])
+  return status === 'missed' || status === 'unknown' ? () => app?.addToHomeScreen() : null
 }
 
 /** Лёгкий щелчок при смене значения. На iPhone доступен только внутри Telegram. */

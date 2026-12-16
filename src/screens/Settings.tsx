@@ -8,7 +8,7 @@ import { useStore } from '../store'
 import type { AppData, Settings } from '../types'
 import { listPhotos, replacePhotos } from '../lib/photos'
 import type { CloudSync } from '../lib/cloud'
-import { inTelegram } from '../lib/telegram'
+import { inTelegram, useHomeIcon } from '../lib/telegram'
 
 const DAYS: [number, string, string][] = [
   [1, 'Пн', 'Понедельник'], [2, 'Вт', 'Вторник'], [3, 'Ср', 'Среда'], [4, 'Чт', 'Четверг'], [5, 'Пт', 'Пятница'], [6, 'Сб', 'Суббота'], [0, 'Вс', 'Воскресенье'],
@@ -44,6 +44,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [imported, setImported] = useState<{ data: AppData; photos: PhotoFile[] } | null>(null)
   const [resetStep, setResetStep] = useState(0)
   const file = useRef<HTMLInputElement>(null)
+  const addIcon = useHomeIcon(() => notify('Иконка на экране телефона'))
   const s = data.settings
   const set = (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
 
@@ -86,6 +87,13 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   return (
     <>
       <PageHeader title="Настройки" onBack={onBack} />
+
+      {addIcon && (
+        <Card title="Иконка на экране телефона">
+          <p className="mb-3 text-dim">Hercules будет открываться в Telegram одним нажатием, без поиска чата с ботом.</p>
+          <button type="button" className="btn btn-on w-full" onClick={addIcon}><Icon name="plus" size={18} /> Добавить на экран</button>
+        </Card>
+      )}
 
       <Card title="Тема">
         <Segmented label="Тема" value={s.theme} options={[['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']]} onChange={(theme) => set({ theme })} />
