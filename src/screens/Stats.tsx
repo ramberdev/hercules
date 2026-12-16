@@ -190,7 +190,7 @@ const Muscles = ({ sets }: { sets: ReturnType<typeof periodStats>['muscles'] }) 
       <ul className="space-y-3">
         {list.map((m) => (
           <li key={m} className="grid grid-cols-[2.5rem_1fr_2rem] items-center gap-3">
-            <Figure muscle={m} view="10 2 100 190" className="h-14" />
+            <Figure muscle={m} view="6 0 108 200" className="h-14" />
             <div><div className="mb-1 text-sm">{MUSCLE_LABEL[m]}</div><Bar ratio={(sets[m] / top) * 0.999} label={`${MUSCLE_LABEL[m]}: ${sets[m]}`} color={CLAY} /></div>
             <span className="big text-right">{sets[m]}</span>
           </li>

@@ -1,19 +1,23 @@
+import { useRef } from 'react'
 import { Icon } from '../components/ui'
 import { VolumeStats, WorkoutDetails } from '../components/WorkoutDetails'
 import { formatDate } from '../lib/date'
+import { useLeave } from '../lib/motion'
 import { recordDetail, recordsBroken, recordText } from '../lib/training'
 import { useStore } from '../store'
 import type { CompletedWorkout } from '../types'
 
 export function Summary({ workout: w, onClose }: { workout: CompletedWorkout; onClose: () => void }) {
   const { data } = useStore()
+  const root = useRef<HTMLDivElement>(null)
+  useLeave(root, 'screen')
   // Рекорды именно этой тренировки: сравниваем с тем, что было до неё.
   const records = recordsBroken(data.workouts.filter((x) => x.startedAt < w.startedAt && x.date !== w.date).concat(w), w.date, w.date)
   return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-bg" role="dialog" aria-modal="true" aria-label="Итоги тренировки">
+    <div ref={root} className="screen-in fixed inset-0 z-40 overflow-y-auto bg-bg" role="dialog" aria-modal="true" aria-label="Итоги тренировки">
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+2rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)]">
         <header className="text-center">
-          <span className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-green text-on"><Icon name="check" size={34} /></span>
+          <span className="pop-in mx-auto mb-4 grid size-16 place-items-center rounded-full bg-green text-on"><Icon name="check" size={34} /></span>
           <h1 className="h1">{w.name}: готово</h1>
           <p className="mt-1 text-dim">{formatDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </header>

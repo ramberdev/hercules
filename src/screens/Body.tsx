@@ -80,8 +80,8 @@ export function BodyScreen() {
 
 /* Точка на фигуре (доли ширины и высоты) и сторона, с которой стоит подпись. */
 const SPOTS: Record<MeasureId, { y: number; x: number; half: number; left?: boolean }> = {
-  neck: { y: 37, x: 60, half: 8 }, chest: { y: 63, x: 60, half: 25, left: true }, biceps: { y: 80, x: 92, half: 7 },
-  waist: { y: 100, x: 60, half: 21, left: true }, hips: { y: 126, x: 60, half: 24 }, thigh: { y: 158, x: 47, half: 11, left: true }, calf: { y: 202, x: 73, half: 9 },
+  neck: { y: 36, x: 60, half: 9 }, chest: { y: 64, x: 60, half: 26, left: true }, biceps: { y: 83, x: 94.5, half: 7.4 },
+  waist: { y: 102, x: 60, half: 21, left: true }, hips: { y: 130, x: 60, half: 25 }, thigh: { y: 160, x: 44.2, half: 9.6, left: true }, calf: { y: 195, x: 77.4, half: 7.8 },
 }
 
 const FigureMap = ({ onPick }: { onPick: (id: MeasureId) => void }) => {
@@ -89,13 +89,13 @@ const FigureMap = ({ onPick }: { onPick: (id: MeasureId) => void }) => {
   return (
     <div className="relative mx-auto h-[400px] max-w-[340px]">
       <Figure className="absolute inset-0 mx-auto h-full" />
-      <svg viewBox="-42 0 204 252" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden="true">
+      <svg viewBox="-150 0 420 252" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 size-full" aria-hidden="true">
         {MEASURE_IDS.map((id) => {
           const { y, x, half, left } = SPOTS[id]
           return (
             <g key={id} stroke="var(--color-dim)" fill="none" vectorEffect="non-scaling-stroke">
-              <ellipse cx={x} cy={y} rx={half} ry="2.4" strokeWidth="1.8" />
-              <path d={left ? `M${x - half} ${y}H-8` : `M${x + half} ${y}H128`} strokeWidth=".6" />
+              <ellipse className="spot-in" style={{ animationDelay: `${150 + y * 2}ms` }} cx={x} cy={y} rx={half} ry="2.4" strokeWidth="1.8" />
+              <path d={left ? `M${x - half} ${y}H4` : `M${x + half} ${y}H128`} strokeWidth=".6" />
             </g>
           )
         })}

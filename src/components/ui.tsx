@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLeave } from '../lib/motion'
 
 /* ── Иконки ────────────────────────────────────────── */
 const PATHS = {
@@ -91,7 +92,7 @@ const unitRatio = (x: number) => Math.min(1, Math.max(0, x))
 
 export const Bar = ({ ratio, label, color = 'var(--color-olive)' }: { ratio: number; label: string; color?: string }) => (
   <div className="h-2 rounded-full bg-mist" role="progressbar" aria-label={label} aria-valuenow={Math.round(unitRatio(ratio) * 100)} aria-valuemin={0} aria-valuemax={100}>
-    <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${unitRatio(ratio) * 100}%`, background: ratio >= 1 ? 'var(--color-green)' : color }} />
+    <div className="bar-in h-full rounded-full transition-[width] duration-500" style={{ width: `${unitRatio(ratio) * 100}%`, background: ratio >= 1 ? 'var(--color-green)' : color }} />
   </div>
 )
 
@@ -104,7 +105,7 @@ export const Gauge = ({ ratio, value, label, icon, onClick }: { ratio: number; v
       <span className="relative block aspect-square w-full max-w-[86px]">
         <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
           <circle {...arc} stroke="var(--color-card)" strokeDasharray={`${len} 400`} />
-          {ratio > 0 && <circle {...arc} stroke={ratio >= 1 ? 'var(--color-green)' : 'var(--color-olive)'} strokeDasharray={`${len * unitRatio(ratio)} 400`} />}
+          {ratio > 0 && <circle {...arc} className="arc-in" stroke={ratio >= 1 ? 'var(--color-green)' : 'var(--color-olive)'} strokeDasharray={`${len * unitRatio(ratio)} 400`} />}
         </svg>
         <span className="absolute inset-0 grid place-items-center text-[15px] font-semibold tabular-nums">{value}</span>
         <span className="absolute inset-x-0 bottom-0 grid place-items-center text-dim"><Icon name={icon} size={19} /></span>
@@ -124,7 +125,7 @@ export const Rings = ({ rings, label }: { rings: { ratio: number; color: string;
         return (
           <g key={i}>
             <circle cx="100" cy="100" r={r} stroke="var(--color-bg)" />
-            {ratio > 0 && <circle cx="100" cy="100" r={r} stroke={color} strokeDasharray={`${len * unitRatio(ratio)} ${len}`} />}
+            {ratio > 0 && <circle className="arc-in" cx="100" cy="100" r={r} stroke={color} strokeDasharray={`${len * unitRatio(ratio)} ${len}`} />}
           </g>
         )
       })}
@@ -133,10 +134,10 @@ export const Rings = ({ rings, label }: { rings: { ratio: number; color: string;
       const r = 88 - i * 25
       const a = 2 * Math.PI * unitRatio(ratio)
       return (
-        <g key={i} transform={`translate(${100 + r * Math.sin(a)} ${100 - r * Math.cos(a)})`}>
+        <g key={i} className="turn-in" style={{ '--turn': `${-360 * unitRatio(ratio)}deg` } as CSSProperties}><g transform={`translate(${100 + r * Math.sin(a)} ${100 - r * Math.cos(a)})`}>
           <circle r="12" fill={color} stroke="var(--color-card)" strokeWidth="2" />
           <path d={PATHS[icon]} transform="scale(.6) translate(-12 -12)" fill="none" stroke="var(--color-on)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-        </g>
+        </g></g>
       )
     })}
   </svg>
@@ -212,10 +213,16 @@ export const Field = ({ label, children }: { label: string; children: ReactNode 
   </div>
 )
 
+/** Стеклянная подложка выбранного пункта: переезжает, а не перескакивает. */
+export const SlidingPill = ({ count, index }: { count: number; index: number }) => (
+  <span aria-hidden="true" className={`glass-on slide absolute inset-y-1 left-1 rounded-full ${index < 0 ? 'opacity-0' : ''}`} style={{ width: `calc((100% - 0.5rem) / ${count})`, transform: `translateX(${Math.max(0, index) * 100}%)` }} />
+)
+
 export const Segmented = <T extends string>({ value, options, onChange, label }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
-  <div role="group" aria-label={label} className="grid rounded-full bg-mist p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+  <div role="group" aria-label={label} className="relative grid rounded-full bg-mist p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <SlidingPill count={options.length} index={options.findIndex(([v]) => v === value)} />
     {options.map(([v, text]) => (
-      <button key={v} type="button" aria-pressed={v === value} className={`btn px-2 ${v === value ? 'btn-on' : 'btn-quiet'}`} onClick={() => onChange(v)}>
+      <button key={v} type="button" aria-pressed={v === value} className="btn btn-quiet relative px-2" onClick={() => onChange(v)}>
         {text}
       </button>
     ))}
@@ -226,6 +233,8 @@ export const Segmented = <T extends string>({ value, options, onChange, label }:
 export const Modal = ({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) => {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
+  // До закрытия: копию для ухода можно снять только с открытого окна.
+  useLeave(ref, 'sheet')
   // Раньше эффектов содержимого: барабаны могут прокрутиться только в уже открытом окне.
   useLayoutEffect(() => {
     const d = ref.current

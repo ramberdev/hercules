@@ -7,6 +7,7 @@ import { formatClock } from '../lib/date'
 import { signal, type Signal } from '../lib/feedback'
 import { num, plural, range, unit, weightLabel } from '../lib/format'
 import { useNow, useWakeLock } from '../lib/hooks'
+import { scrollBehavior, useLeave } from '../lib/motion'
 import * as S from '../lib/session'
 import {
   currentVariant, emomTasksAt, goalFor, isNewRecord, lastLog, recordDetail, recordKey, recordText, RIR_LABEL, sameVariantLogs, workSets, type Goal,
@@ -68,6 +69,8 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
 
   // Отдых: предупреждение за 3 секунды и сигнал в конце, каждый ровно один раз.
   const restLeft = Math.ceil(S.restLeftMs(s, now) / 1000)
+  const root = useRef<HTMLDivElement>(null)
+  useLeave(root, 'screen')
   const cue = useRef('')
   useEffect(() => {
     if (paused || !s.rest || restLeft > 3) return
@@ -85,8 +88,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
     if (shown.current === nextKey) return
     shown.current = nextKey
     if (!nextKey) return
-    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches
-    document.getElementById(`row-${nextKey}`)?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
+    document.getElementById(`row-${nextKey}`)?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
   }, [nextKey])
 
   const check = (ex: Exercise, block: CircuitBlock, row: SessionRow) => {
@@ -125,7 +127,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={s.name}>
+    <div ref={root} className="screen-in fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={s.name}>
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4">
         <header className="sticky top-0 z-20 -mx-4 bg-bg/80 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-xl">
           <div className="grid grid-cols-[3rem_1fr_3rem] items-center gap-3">

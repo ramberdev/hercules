@@ -39,9 +39,9 @@ export const Bars = ({ items, color, format }: { items: BarItem[]; color: string
   return (
     <div>
       <div className={`relative flex h-40 items-end ${gap}`}>
-        {items.map((i) => (
+        {items.map((i, n) => (
           <button key={i.key} type="button" onClick={() => setPicked(i.key === picked ? null : i.key)} aria-pressed={i.key === picked} aria-label={`${i.label}: ${i.value ? format(i.value) : 'нет записи'}`} className="flex h-full min-w-0 flex-1 items-end">
-            <span className={`w-full ${i.value ? round : 'rounded'}`} style={{ height: i.value ? `max(6px, ${(i.value / top) * 100}%)` : 6, background: i.value ? color : 'var(--color-mist)', opacity: cur && cur !== i ? 0.45 : 1 }} />
+            <span className={`grow-in w-full ${i.value ? round : 'rounded'}`} style={{ height: i.value ? `max(6px, ${(i.value / top) * 100}%)` : 6, background: i.value ? color : 'var(--color-mist)', opacity: cur && cur !== i ? 0.45 : 1, animationDelay: `${(n / items.length) * 220}ms` }} />
           </button>
         ))}
         {avg > 0 && (

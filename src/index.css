@@ -17,6 +17,8 @@
 }
 
 @theme {
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-pop: cubic-bezier(0.34, 1.36, 0.5, 1);
   --font-sans: 'Inter', system-ui, sans-serif;
   --color-bg: #f1f1ee;
   --color-card: #ffffff;
@@ -132,9 +134,9 @@
     font-weight: 600;
     line-height: 1.2;
     text-align: center;
-    transition: transform 0.1s, background 0.15s, border-color 0.15s;
+    transition: transform 0.35s var(--ease-pop), background 0.25s, border-color 0.25s, opacity 0.2s;
   }
-  .btn:active { transform: scale(0.96); }
+  .btn:active { transform: scale(0.95); transition-duration: 0.08s; }
   .btn:disabled { opacity: 0.4; pointer-events: none; }
   .btn-main { border-color: var(--color-ink); background: var(--color-ink); color: var(--color-on); }
   .btn-on { border-color: transparent; background: var(--glass-shine-on), var(--color-sage); box-shadow: var(--glass-rim); }
@@ -190,18 +192,51 @@
   }
   .no-bar, .wheel { scrollbar-width: none; }
   .no-bar::-webkit-scrollbar, .wheel::-webkit-scrollbar { display: none; }
-  .wheel { mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); }
-  .card-in { animation: card-in 0.25s ease-out; }
+  .wheel { mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent); }
+  .card-in { animation: rise 0.45s var(--ease-ios) backwards; }
+  .page-tab { animation: rise 0.42s var(--ease-ios) backwards; }
+  .page-push { animation: push 0.42s var(--ease-ios) backwards; }
+  .page-back { animation: back 0.42s var(--ease-ios) backwards; }
+  .screen-in { animation: screen 0.5s var(--ease-ios) backwards; }
+  .dock-in { animation: dock 0.4s var(--ease-ios) backwards; }
+  .fade-in { animation: fade 0.25s ease-out backwards; }
+  .menu-in { animation: pop 0.45s var(--ease-pop) backwards; transform-origin: 90% 50%; }
+  .spin-in { animation: spin-in 0.4s var(--ease-ios) backwards; }
+  .pop-in { animation: pop 0.5s var(--ease-pop) backwards; transform-box: fill-box; transform-origin: center; }
+  .grow-in { animation: grow 0.6s var(--ease-ios) backwards; transform-origin: bottom; transition: opacity 0.25s; }
+  .bar-in { animation: bar 0.7s var(--ease-ios) backwards; transform-origin: left; }
+  .arc-in { animation: arc 0.9s var(--ease-ios) backwards; transition: stroke-dasharray 0.6s var(--ease-ios); }
+  .turn-in { animation: turn 0.9s var(--ease-ios) backwards; transform-origin: 100px 100px; }
+  .spot-in { animation: spot 0.5s var(--ease-ios) backwards; transform-box: fill-box; transform-origin: center; }
+  .slide { transition: transform 0.45s var(--ease-pop), opacity 0.2s; }
+  .tab svg { transition: transform 0.45s var(--ease-pop); }
+  .tab-on svg { transform: scale(1.1); }
+  .tab:active svg { transform: scale(0.88); }
+  .wheel-row { visibility: hidden; will-change: transform, opacity, filter; }
+  .sheet-shade { position: fixed; inset: 0; z-index: 54; background: rgb(40 41 34 / 0.45); pointer-events: none; }
   .ring-pulse { animation: ring-pulse 1s ease-in-out infinite; }
   .flash { animation: flash 0.9s ease-out forwards; }
   .confetti { animation: confetti var(--t) cubic-bezier(0.2, 0.6, 0.6, 1) forwards; }
-  .toast-in { animation: toast-in 0.25s ease-out; }
-  .sheet-in { animation: sheet-in 0.25s ease-out; }
+  .toast-in { animation: toast-in 0.5s var(--ease-pop); }
+  .sheet-in { animation: sheet-in 0.48s var(--ease-ios); }
+  .sheet-in::backdrop { animation: fade 0.35s ease-out; }
 }
 
-@keyframes card-in { from { opacity: 0; transform: translateY(10px); } }
-@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
-@keyframes toast-in { from { opacity: 0; transform: translateY(-16px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+@keyframes push { from { opacity: 0; transform: translateX(44px); } }
+@keyframes back { from { opacity: 0; transform: translateX(-44px); } }
+@keyframes screen { from { opacity: 0; transform: translateY(60px) scale(0.97); } }
+@keyframes dock { from { opacity: 0; transform: scale(0.94); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(0.6); } }
+@keyframes spin-in { from { transform: rotate(-135deg); } }
+@keyframes grow { from { transform: scaleY(0); } }
+@keyframes bar { from { transform: scaleX(0); } }
+@keyframes arc { from { stroke-dasharray: 0 600; } }
+@keyframes turn { from { transform: rotate(var(--turn)); } }
+@keyframes spot { from { opacity: 0; transform: scaleX(0); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-28px) scale(0.92); } }
 @keyframes ring-pulse { 50% { transform: scale(1.05); } }
 @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
 @keyframes confetti {

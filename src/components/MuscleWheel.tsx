@@ -33,7 +33,7 @@ export const MuscleWheel = ({ sets }: { sets: Record<Muscle, number> }) => (
         <g key={m}>
           <g fill="none" strokeLinecap="round">
             {RADII.map((r, k) => (k < level
-              ? <path key={r} d={arc(r, a)} stroke="var(--color-ink)" strokeWidth="11" opacity={SHADE[k]} />
+              ? <g key={r} opacity={SHADE[k]}><path className="pop-in" style={{ animationDelay: `${k * 70 + i * 30}ms` }} d={arc(r, a)} stroke="var(--color-ink)" strokeWidth="11" /></g>
               : <g key={r}><path d={arc(r, a)} stroke="var(--color-edge)" strokeWidth="11" /><path d={arc(r, a)} stroke="var(--color-card)" strokeWidth="8.6" /></g>
             ))}
           </g>

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { num } from '../lib/format'
+import { scrollBehavior } from '../lib/motion'
 import { Modal, NumberInput } from './ui'
 
 const ROW = 44
@@ -12,9 +13,37 @@ interface WheelProps {
   format?: (n: number) => string
 }
 
+/**
+ * Глубина барабана: выбранное число крупное и резкое, соседние уходят назад.
+ * Чем дальше число от середины, тем оно меньше, бледнее, мягче и сильнее прижато к центру.
+ * Стили ставятся мимо React, чтобы ехать вровень с пальцем.
+ */
+const paint = (box: HTMLElement, rows: (HTMLElement | null)[], lit: Set<number>) => {
+  const at = box.scrollTop / ROW
+  const near = new Set<number>()
+  for (let i = Math.max(0, Math.floor(at) - 3); i <= Math.min(rows.length - 1, Math.ceil(at) + 3); i++) near.add(i)
+  for (const i of lit) if (!near.has(i)) rows[i]?.style.setProperty('visibility', 'hidden')
+  for (const i of near) {
+    const row = rows[i]
+    if (!row) continue
+    const d = i - at
+    const far = Math.abs(d)
+    const focus = Math.max(0, 1 - far)
+    const scale = 0.36 + 0.26 * Math.max(0, 1 - far / 3) + 0.4 * focus * focus * (3 - 2 * focus)
+    row.style.visibility = 'visible'
+    row.style.transform = `perspective(420px) translateY(${-Math.sign(d) * Math.max(0, far - 0.6) ** 1.5 * 5}px) rotateX(${Math.max(-70, Math.min(70, d * -24))}deg) scale(${scale})`
+    row.style.opacity = String(Math.max(0, 1 - far * 0.34))
+    row.style.filter = far < 0.35 ? 'none' : `blur(${Math.min(1.6, (far - 0.35) * 0.75)}px)`
+  }
+  lit.clear()
+  for (const i of near) lit.add(i)
+}
+
 /** Барабан: крутится пальцем, колесом мыши и стрелками, останавливается на значении. */
 export const Wheel = ({ label, options, value, onChange, format = String }: WheelProps) => {
   const box = useRef<HTMLDivElement>(null)
+  const rows = useRef<(HTMLDivElement | null)[]>([])
+  const lit = useRef(new Set<number>())
   const index = Math.max(0, options.indexOf(value))
   const shown = useRef(-1)
 
@@ -23,15 +52,23 @@ export const Wheel = ({ label, options, value, onChange, format = String }: Whee
     if (shown.current === index || !box.current) return
     shown.current = index
     box.current.scrollTop = index * ROW
+    paint(box.current, rows.current, lit.current)
   }, [index])
 
-  const go = (i: number) => box.current?.scrollTo({ top: Math.min(options.length - 1, Math.max(0, i)) * ROW, behavior: 'smooth' })
+  const go = (i: number) => box.current?.scrollTo({ top: Math.min(options.length - 1, Math.max(0, i)) * ROW, behavior: scrollBehavior() })
+  // Список постоянен, пока открыто окно: сотни строк не пересобираются на каждом шаге прокрутки.
+  const list = useMemo(() => options.map((o, i) => (
+    <div key={o} onClick={() => go(i)} className="h-11 snap-center">
+      <div ref={(el) => { rows.current[i] = el }} className="wheel-row flex h-full items-center justify-center text-[34px] font-bold tracking-tight whitespace-nowrap tabular-nums">{format(o)}</div>
+    </div>
+  )), [options])
   return (
     <div
       ref={box} role="spinbutton" tabIndex={0} aria-label={label} aria-valuenow={value} aria-valuetext={format(value)}
       aria-valuemin={options[0]} aria-valuemax={options.at(-1)}
-      className="wheel relative h-[220px] min-w-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain rounded-2xl text-center"
+      className="wheel relative h-[220px] min-w-0 flex-1 snap-y snap-mandatory overflow-x-hidden overflow-y-scroll overscroll-contain rounded-2xl text-center"
       onScroll={(e) => {
+        paint(e.currentTarget, rows.current, lit.current)
         const i = Math.min(options.length - 1, Math.max(0, Math.round(e.currentTarget.scrollTop / ROW)))
         if (i === shown.current) return
         shown.current = i
@@ -45,9 +82,7 @@ export const Wheel = ({ label, options, value, onChange, format = String }: Whee
       }}
     >
       <div style={{ height: ROW * 2 }} />
-      {options.map((o, i) => (
-        <div key={o} onClick={() => go(i)} className={`flex h-11 snap-center items-center justify-center whitespace-nowrap tabular-nums ${i === index ? 'text-2xl font-bold' : 'text-lg text-dim'}`}>{format(o)}</div>
-      ))}
+      {list}
       <div style={{ height: ROW * 2 }} />
     </div>
   )
@@ -70,15 +105,18 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 const FieldWheel = ({ field: f, value, onChange }: { field: WheelField; value: number; onChange: (n: number) => void }) => {
   // Список строится от исходного значения, чтобы не меняться под пальцем.
-  const [start] = useState(value)
-  if (f.kind === 'rest') return <Wheel label={f.label} options={including(REST, start)} value={value} onChange={onChange} format={restText} />
-  if (f.kind === 'number') return <Wheel label={f.label} options={including(series(f.min, f.max), start)} value={value} onChange={onChange} />
+  const [[main, parts]] = useState(() => [
+    f.kind === 'rest' ? including(REST, value) : f.kind === 'number' ? including(series(f.min, f.max), value) : including(series(0, 300), Math.floor(value)),
+    including(FRACTIONS, round2(value - Math.floor(value))),
+  ])
+  if (f.kind === 'rest') return <Wheel label={f.label} options={main} value={value} onChange={onChange} format={restText} />
+  if (f.kind === 'number') return <Wheel label={f.label} options={main} value={value} onChange={onChange} />
   const whole = Math.floor(value)
   const part = round2(value - whole)
   return (
     <div className="flex min-w-0 flex-1">
-      <Wheel label={`${f.label}, целые`} options={including(series(0, 300), Math.floor(start))} value={whole} onChange={(n) => onChange(round2(n + part))} />
-      <Wheel label={`${f.label}, доли`} options={including(FRACTIONS, round2(start - Math.floor(start)))} value={part} onChange={(n) => onChange(round2(whole + n))} format={(n) => `,${num(n, 2).slice(2) || '0'}`} />
+      <Wheel label={`${f.label}, целые`} options={main} value={whole} onChange={(n) => onChange(round2(n + part))} />
+      <Wheel label={`${f.label}, доли`} options={parts} value={part} onChange={(n) => onChange(round2(whole + n))} format={(n) => `,${num(n, 2).slice(2) || '0'}`} />
     </div>
   )
 }
@@ -113,7 +151,7 @@ export const WheelSheet = ({ title, fields, hint, onSave, onClose }: WheelSheetP
           </div>
         ) : (
           <div className="relative mt-2 flex gap-3">
-            <div className="pointer-events-none absolute inset-x-0 top-[88px] h-11 rounded-2xl bg-mist" />
+            <div className="pointer-events-none absolute inset-x-0 glass-on top-[86px] h-12 rounded-full" />
             {fields.map((f, i) => (
               <div key={f.label} className={`flex min-w-0 ${f.kind === 'weight' ? 'flex-[1.5]' : 'flex-1'}`}><FieldWheel field={f} value={values[i]} onChange={(n) => set(i, n)} /></div>
             ))}

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Toasts } from './components/Celebration'
 import { Sheet } from './components/Sheets'
-import { Icon, type IconName } from './components/ui'
+import { Icon, SlidingPill, type IconName } from './components/ui'
 import { useToday } from './lib/hooks'
+import { useLeave } from './lib/motion'
 import { applyTheme } from './lib/theme'
 import { hasContent, resume, startSession } from './lib/session'
 import { NavContext, type Nav, type Page, type Section, type SheetKind, type Tab } from './nav'
@@ -25,15 +26,35 @@ const MENU: [SheetKind | 'workout', string, IconName][] = [
 ]
 
 const NavButton = ({ label, icon, on, onClick }: { label: string; icon: IconName; on: boolean; onClick: () => void }) => (
-  <button type="button" onClick={onClick} aria-current={on ? 'page' : undefined} className={`flex h-14 flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium ${on ? 'glass-on' : ''}`}>
+  <button type="button" onClick={onClick} aria-current={on ? 'page' : undefined} className={`tab relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium ${on ? 'tab-on' : ''}`}>
     <Icon name={icon} size={23} />{label}
   </button>
 )
+
+const AddMenu = ({ onClose, onPick }: { onClose: () => void; onPick: (kind: SheetKind | 'workout') => void }) => {
+  const ref = useRef<HTMLDivElement>(null)
+  useLeave(ref, 'fade')
+  const pop = (i: number) => ({ animationDelay: `${(MENU.length - i) * 28}ms` })
+  return (
+    <div ref={ref} className="fade-in fixed inset-0 z-40 bg-bg/70 backdrop-blur-2xl" role="dialog" aria-modal="true" aria-label="Добавить" onClick={onClose} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="mx-auto flex h-full max-w-[480px] flex-col items-end justify-end gap-3 px-4 pb-[calc(env(safe-area-inset-bottom)+5.25rem)]">
+        {MENU.map(([kind, label, icon], i) => (
+          <button key={kind} type="button" autoFocus={i === 0} className="menu-in flex items-center gap-4 text-lg font-medium" style={pop(i)} onClick={() => onPick(kind)}>
+            {label}<span className="float grid size-14 place-items-center rounded-full"><Icon name={icon} size={24} /></span>
+          </button>
+        ))}
+        <button type="button" className="spin-in float grid size-14 place-items-center rounded-full" aria-label="Закрыть меню"><Icon name="close" size={24} /></button>
+      </div>
+    </div>
+  )
+}
 
 export function App() {
   const { data, update, notify } = useStore()
   const today = useToday()
   const [tab, setTab] = useState<Tab>('home')
+  // Куда сдвигается экран: вглубь, назад или вбок между вкладками.
+  const [move, setMove] = useState('page-tab')
   const [section, setSection] = useState<Section>('plans')
   const [creating, setCreating] = useState(false)
   const [pages, setPages] = useState<Page[]>([])
@@ -45,6 +66,7 @@ export function App() {
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW()
 
   const go = (t: Tab) => {
+    setMove('page-tab')
     setTab(t)
     setSection('plans')
     setPages([])
@@ -57,6 +79,7 @@ export function App() {
     createPlan: () => setCreating(true),
     openSheet: (kind, date) => setSheet({ kind, date: date ?? today }),
     openPage: (page) => {
+      setMove('page-push')
       setPages((p) => [...p, page])
       window.scrollTo(0, 0)
     },
@@ -76,6 +99,7 @@ export function App() {
   }), [data.plans, notify, today, update])
 
   const back = () => {
+    setMove('page-back')
     setPages((p) => p.slice(0, -1))
     window.scrollTo(0, 0)
   }
@@ -85,6 +109,7 @@ export function App() {
     setSection(s)
   }
   const page = pages.at(-1)
+  const where = page ? JSON.stringify(page) : `${tab}/${section}`
   const summary = data.workouts.find((w) => w.id === summaryId)
   const overlay = (training && data.active) || summary
 
@@ -98,6 +123,7 @@ export function App() {
               <button type="button" className="btn btn-main" onClick={() => void updateServiceWorker(true)}>Обновить</button>
             </div>
           )}
+          <div key={where} className={`${move} space-y-4`}>
           {page === 'journal' ? <JournalScreen onBack={back} />
             : page === 'settings' ? <SettingsScreen onBack={back} />
             : page && 'plan' in page ? <PlanScreen key={page.plan} id={page.plan} onBack={back} />
@@ -106,6 +132,7 @@ export function App() {
             : tab === 'home' ? <HomeScreen />
             : tab === 'stats' ? <StatsScreen />
             : <BodyScreen />}
+          </div>
         </main>
         <div className="dock pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px] px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           {!page && tab !== 'workouts' && (
@@ -113,7 +140,10 @@ export function App() {
               <button type="button" className="float pointer-events-auto grid size-14 place-items-center rounded-full" onClick={() => setMenu(true)} aria-label="Добавить запись"><Icon name="plus" size={26} /></button>
             </div>
           )}
-          <nav aria-label="Разделы" className={`float pointer-events-auto grid rounded-full p-1 ${tab === 'workouts' ? 'grid-cols-3' : 'grid-cols-4'}`}>
+          <nav aria-label="Разделы" key={tab === 'workouts' ? 'sections' : 'tabs'} className={`dock-in float pointer-events-auto relative grid rounded-full p-1 ${tab === 'workouts' ? 'grid-cols-3' : 'grid-cols-4'}`}>
+            {tab === 'workouts'
+              ? <SlidingPill count={3} index={page ? -1 : SECTIONS.findIndex(([id]) => id === section)} />
+              : <SlidingPill count={4} index={page ? -1 : TABS.findIndex(([id]) => id === tab)} />}
             {tab === 'workouts'
               ? SECTIONS.map(([id, label, icon]) => <NavButton key={id} label={label} icon={icon} on={section === id && !page} onClick={() => (id === 'create' ? setCreating(true) : openSection(id))} />)
               : TABS.map(([id, label, icon]) => <NavButton key={id} label={label} icon={icon} on={tab === id && !page} onClick={() => go(id)} />)}
@@ -122,23 +152,14 @@ export function App() {
       </div>
 
       {menu && (
-        <div className="fixed inset-0 z-40 bg-bg/70 backdrop-blur-2xl" role="dialog" aria-modal="true" aria-label="Добавить" onClick={() => setMenu(false)} onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
-          <div className="card-in mx-auto flex h-full max-w-[480px] flex-col items-end justify-end gap-3 px-4 pb-[calc(env(safe-area-inset-bottom)+5.25rem)]">
-            {MENU.map(([kind, label, icon], i) => (
-              <button
-                key={kind} type="button" autoFocus={i === 0} className="flex items-center gap-4 text-lg font-medium"
-                onClick={() => {
-                  if (kind !== 'workout') nav.openSheet(kind)
-                  else if (data.active) nav.resumeWorkout()
-                  else go('workouts')
-                }}
-              >
-                {label}<span className="float grid size-14 place-items-center rounded-full"><Icon name={icon} size={24} /></span>
-              </button>
-            ))}
-            <button type="button" className="float grid size-14 place-items-center rounded-full" aria-label="Закрыть меню"><Icon name="close" size={24} /></button>
-          </div>
-        </div>
+        <AddMenu
+          onClose={() => setMenu(false)}
+          onPick={(kind) => {
+            if (kind !== 'workout') nav.openSheet(kind)
+            else if (data.active) nav.resumeWorkout()
+            else go('workouts')
+          }}
+        />
       )}
       {creating && <CreatePlan onClose={() => setCreating(false)} />}
       {sheet && <Sheet kind={sheet.kind} date={sheet.date} onClose={() => setSheet(null)} />}
