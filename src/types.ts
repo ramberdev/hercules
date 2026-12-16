@@ -1,8 +1,29 @@
 export type ExerciseType = 'reps' | 'reps_per_side' | 'time'
-export type WorkoutId = 'A' | 'B'
 export type Rir = 'easy' | 'ok' | 'fail'
 export type SetKind = 'work' | 'warmup' | 'drop'
 export type Muscle = 'legs' | 'glutes' | 'chest' | 'back' | 'shoulders' | 'arms' | 'core'
+
+export type Mechanic = 'compound' | 'isolation'
+export type Equipment = 'none' | 'bar' | 'band' | 'dumbbell' | 'barbell' | 'kettlebell' | 'machine' | 'cable'
+
+/** Упражнение, которое пользователь добавил сам. */
+export interface CustomExercise {
+  id: string
+  name: string
+  muscle: Muscle
+  /** целевая мышца внутри группы */
+  target: string
+  mechanic: Mechanic
+  equipment: Equipment
+  type: ExerciseType
+}
+
+export interface LibraryExercise extends CustomExercise {
+  /** английское название: по нему тоже можно искать */
+  en: string
+  /** ключ рекордов */
+  family: string
+}
 
 /** Ступень лестницы сложности: полное описание того, что и как выполняется. */
 export interface Variant {
@@ -18,7 +39,7 @@ export interface Variant {
 
 export interface Exercise {
   id: string
-  /** общий ключ для рекордов: одно движение в A и B считается вместе */
+  /** общий ключ для рекордов: одно движение в разных тренировках считается вместе */
   family: string
   muscle: Muscle
   /** отдых после упражнения внутри круга, сек */
@@ -57,7 +78,15 @@ export interface EmomBlock {
 }
 
 export type Block = CircuitBlock | EmomBlock
-export type Program = Record<WorkoutId, Block[]>
+
+/** Тренировка, которую собрал пользователь. */
+export interface Plan {
+  id: string
+  name: string
+  blocks: Block[]
+  archived: boolean
+  createdAt: number
+}
 
 export interface LoggedSet {
   kind: SetKind
@@ -93,7 +122,10 @@ export interface LoggedEmom {
 
 export interface CompletedWorkout {
   id: string
-  workoutId: WorkoutId
+  /** id тренировки; сама она может быть уже удалена */
+  workoutId: string
+  /** название на момент начала */
+  name: string
   /** локальная дата начала, YYYY-MM-DD */
   date: string
   startedAt: number
@@ -118,7 +150,10 @@ export interface EmomState {
 
 export interface ActiveSession {
   id: string
-  workoutId: WorkoutId
+  /** id тренировки; сама она может быть уже удалена */
+  workoutId: string
+  /** название на момент начала */
+  name: string
   startedAt: number
   /** момент постановки на паузу или null */
   pausedAt: number | null
@@ -150,6 +185,8 @@ export interface Activity {
 
 export type MeasureId = 'neck' | 'chest' | 'biceps' | 'waist' | 'hips' | 'thigh' | 'calf'
 
+export type Theme = 'auto' | 'light' | 'dark'
+
 export interface Settings {
   /** 0 = воскресенье … 6 = суббота */
   trainingDays: number[]
@@ -160,13 +197,16 @@ export interface Settings {
   sleepGoalMin: number
   activityGoalMin: number
   waterGoalMl: number
+  theme: Theme
   sound: boolean
   vibration: boolean
 }
 
 export interface AppData {
-  version: 2
-  program: Program
+  version: 3
+  plans: Plan[]
+  /** свои упражнения */
+  custom: CustomExercise[]
   settings: Settings
   workouts: CompletedWorkout[]
   /** дата → кг */

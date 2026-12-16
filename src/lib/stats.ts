@@ -1,5 +1,5 @@
 import type { CompletedWorkout, Settings } from '../types'
-import { addDays, dayNumber, weekday, weekStart } from './date'
+import { addDays, dayNumber, weekStart } from './date'
 import { recordsBroken } from './training'
 
 type ByDate = Record<string, number>
@@ -121,13 +121,4 @@ export const weekSummary = (
     weightChange: last && base && last !== base ? data.weights[last] - data.weights[base] : null,
     records: recordsBroken(data.workouts, from, to),
   }
-}
-
-/** Ближайший тренировочный день после сегодня. */
-export const nextTrainingDay = (trainingDays: number[], today: string): string | null => {
-  for (let i = 1; i <= 7; i++) {
-    const d = addDays(today, i)
-    if (trainingDays.includes(weekday(d))) return d
-  }
-  return null
 }

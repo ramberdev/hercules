@@ -1,11 +1,12 @@
 import type { AppData, Settings } from '../types'
 import { isDateKey } from './date'
-import { defaultProgram, familyMuscle } from './program'
+import { familyMuscle } from './program'
 import { ACTIVITIES, MEASURE_IDS } from './health'
-import { MUSCLE_IDS } from './training'
+import { EQUIPMENT_IDS, MUSCLE_IDS } from './library'
 
+/** Ключ остался от прежнего названия приложения: иначе сохранённые записи потеряются. */
 export const STORAGE_KEY = 'neon-gym'
-export const CURRENT_VERSION = 2
+export const CURRENT_VERSION = 3
 
 export const defaultSettings = (): Settings => ({
   trainingDays: [1, 3, 5],
@@ -16,6 +17,7 @@ export const defaultSettings = (): Settings => ({
   sleepGoalMin: 480,
   activityGoalMin: 30,
   waterGoalMl: 2500,
+  theme: 'auto',
   sound: true,
   vibration: true,
 })
@@ -24,7 +26,8 @@ const emptyMeasures = () => Object.fromEntries(MEASURE_IDS.map((m) => [m, {}])) 
 
 export const defaultData = (): AppData => ({
   version: CURRENT_VERSION,
-  program: defaultProgram(),
+  plans: [],
+  custom: [],
   settings: defaultSettings(),
   workouts: [],
   weights: {},
@@ -39,13 +42,13 @@ export const defaultData = (): AppData => ({
 type Json = Record<string, unknown>
 
 /** migrations[n] переводит данные версии n в n + 1. При смене схемы добавить сюда шаг и поднять CURRENT_VERSION. */
-const migrations: Record<number, (d: Json) => Json> = { 1: fromV1 }
+const migrations: Record<number, (d: Json) => Json> = { 1: fromV1, 2: fromV2 }
 
 /** v1 → v2: у подходов появились свой вес и вид, у упражнений мышечная группа; добавились сон, замеры, активности, вода. */
 function fromV1(d: any): Json {
   const withMuscle = (e: any) => ({ ...e, muscle: familyMuscle(e.family) })
   const blocks = (list: any[]) => list.map((b) => (b.kind === 'circuit' ? { ...b, exercises: b.exercises.map(withMuscle) } : b))
-  const fresh = defaultData()
+  const { plans: _plans, custom: _custom, ...fresh } = defaultData()
   return {
     ...fresh,
     ...d,
@@ -57,6 +60,28 @@ function fromV1(d: any): Json {
       exercises: w.exercises.map((e: any) => ({ ...withMuscle(e), sets: e.sets.map((x: any) => ({ kind: 'work', weight: e.weight, ...x })) })),
     })),
     active: d.active && activeFromV1(d.active, blocks(d.active.blocks)),
+  }
+}
+
+/** Названия заданий EMOM были в родительном падеже («12 махов гантелью»), теперь это «12 × Махи гантелью». */
+const TASK_NAMES: Record<string, string> = {
+  'махов гантелью': 'Махи гантелью', 'гоблет-приседаний': 'Гоблет-присед', отжиманий: 'Отжимания', повторов: 'Повторы',
+}
+
+/** v2 → v3: вместо пары A и B любое число своих тренировок. Прежние две уходят в архив, чтобы правки не пропали. */
+function fromV2({ program, ...d }: any): Json {
+  const tasks = (list: any[]) => list.map((t) => ({ ...t, name: TASK_NAMES[t.name] ?? t.name }))
+  const emom = (e: any) => ({ ...e, odd: tasks(e.odd), even: tasks(e.even) })
+  const blocks = (list: any[]) => list.map((b) => (b.kind === 'emom' ? emom(b) : b))
+  const title = (id: string) => `Тренировка ${id}`
+  return {
+    ...d,
+    version: 3,
+    plans: ['A', 'B'].map((id) => ({ id, name: title(id), blocks: blocks(program[id]), archived: true, createdAt: 0 })),
+    custom: [],
+    settings: { ...d.settings, theme: 'auto' },
+    workouts: d.workouts.map((w: any) => ({ ...w, name: title(w.workoutId), emoms: w.emoms.map(emom) })),
+    active: d.active && { ...d.active, name: title(d.active.workoutId), blocks: blocks(d.active.blocks) },
   }
 }
 
@@ -112,7 +137,6 @@ const dict = (c: Check, keyOk: (k: string) => boolean = () => true): Check => (v
 const count = number(0, 1e6, true)
 const weight = number(0, 1000)
 const type = oneOf('reps', 'reps_per_side', 'time')
-const workoutId = oneOf('A', 'B')
 const kind = oneOf('work', 'warmup', 'drop')
 const muscle = oneOf(...MUSCLE_IDS)
 const hhmm: Check = (v, p) => void ((typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) || fail(p, 'ожидалось время ЧЧ:ММ'))
@@ -132,20 +156,23 @@ const block: Check = (v, p) => {
   else fail(`${p}.kind`, 'неизвестный тип блока')
 }
 const blocks = array(block)
+const mechanic = oneOf('compound', 'isolation')
+const equipment = oneOf(...EQUIPMENT_IDS)
 const time = number()
 
 const appData = object({
   version: oneOf(CURRENT_VERSION),
-  program: object({ A: blocks, B: blocks }),
+  plans: array(object({ id: string, name: string, blocks, archived: bool, createdAt: number() })),
+  custom: array(object({ id: string, name: string, muscle, target: string, mechanic, equipment, type })),
   settings: object({
     trainingDays: array(number(0, 6, true)), stepsMin: count, stepsGoal: number(1, 1e6, true),
     startWeight: number(20, 500), loseKg: number(0.1, 300),
     sleepGoalMin: number(60, 1200, true), activityGoalMin: number(1, 1440, true), waterGoalMl: number(100, 20_000, true),
-    sound: bool, vibration: bool,
+    theme: oneOf('auto', 'light', 'dark'), sound: bool, vibration: bool,
   }),
   workouts: array(
     object({
-      id: string, workoutId, date, startedAt: time, finishedAt: time, durationSec: number(),
+      id: string, workoutId: string, name: string, date, startedAt: time, finishedAt: time, durationSec: number(),
       exercises: array(
         object({
           exerciseId: string, family: string, muscle, variantId: string, name: string, type, weight,
@@ -163,7 +190,7 @@ const appData = object({
   water: dict(count, isDateKey),
   active: nullable((v, p) => {
     object({
-      id: string, workoutId, startedAt: time, pausedAt: nullable(time), pausedTotal: number(), lastSeen: time,
+      id: string, workoutId: string, name: string, startedAt: time, pausedAt: nullable(time), pausedTotal: number(), lastSeen: time,
       blocks: array(block, 1),
       rows: dict(array(object({ id: count, kind, weight, value: count, rir, done: bool }))),
       rest: nullable(object({ endAt: number(), total: number(1) })),
@@ -189,7 +216,7 @@ export const parseData = (text: string): ParseResult => {
   } catch {
     return { ok: false, error: 'Файл не похож на JSON' }
   }
-  if (!isObject(raw) || typeof raw.version !== 'number') return { ok: false, error: 'Это не файл NEON GYM' }
+  if (!isObject(raw) || typeof raw.version !== 'number') return { ok: false, error: 'Это не файл Hercules' }
   if (raw.version > CURRENT_VERSION)
     return { ok: false, error: 'Файл создан в более новой версии приложения. Обнови приложение и попробуй снова' }
   try {

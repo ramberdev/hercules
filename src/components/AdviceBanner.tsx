@@ -1,18 +1,25 @@
 import type { AppData, Exercise } from '../types'
-import { switchSessionVariant } from '../lib/session'
-import { adviceFor, currentVariant, mapBlock, mapExercise } from '../lib/training'
+import { num } from '../lib/format'
+import { mapBlock, mapExercise } from '../lib/plans'
+import { changeSessionExercise } from '../lib/session'
+import { adviceFor, currentVariant } from '../lib/training'
 import { useStore } from '../store'
 
-/** Меняет вариант в программе и, если тренировка уже идёт, в её снимке. */
-export const switchVariant = (d: AppData, exerciseId: string, variantId: string): AppData => ({
+/** Правит упражнение в тренировке и, если она уже идёт, в её снимке. */
+const changeExercise = (d: AppData, exerciseId: string, fn: (e: Exercise) => Exercise): AppData => ({
   ...d,
-  program: mapExercise(d.program, exerciseId, (e) => ({ ...e, variantId })),
-  active: d.active && switchSessionVariant(d.active, exerciseId, variantId, d.workouts),
+  plans: mapExercise(d.plans, exerciseId, fn),
+  active: d.active && changeSessionExercise(d.active, exerciseId, fn, d.workouts),
 })
+
+export const switchVariant = (d: AppData, exerciseId: string, variantId: string) => changeExercise(d, exerciseId, (e) => ({ ...e, variantId }))
+
+const setWeight = (d: AppData, exerciseId: string, weight: number) =>
+  changeExercise(d, exerciseId, (e) => ({ ...e, ladder: e.ladder.map((v) => (v.id === currentVariant(e).id ? { ...v, weight } : v)) }))
 
 export const setBlockRest = (d: AppData, blockId: string, restSec: number): AppData => ({
   ...d,
-  program: mapBlock(d.program, blockId, (b) => (b.kind === 'circuit' ? { ...b, restSec } : b)),
+  plans: mapBlock(d.plans, blockId, (b) => (b.kind === 'circuit' ? { ...b, restSec } : b)),
   active: d.active && {
     ...d.active,
     blocks: d.active.blocks.map((b) => (b.id === blockId && b.kind === 'circuit' ? { ...b, restSec } : b)),
@@ -23,19 +30,19 @@ export const AdviceBanner = ({ ex, blockId, blockRest, showName }: { ex: Exercis
   const { data, update, notify } = useStore()
   const advice = adviceFor(data.workouts, ex, blockRest)
   if (!advice) return null
-  const harder = advice.kind === 'harder'
-  const apply = () => {
-    update((d) => (harder ? switchVariant(d, ex.id, advice.next.id) : setBlockRest(d, blockId, advice.restSec)))
-    notify(harder ? `Новый вариант: ${advice.next.name}` : `Отдых теперь ${advice.restSec} с`)
-  }
+  const { title, text, button, done, apply } =
+    advice.kind === 'harder'
+      ? { title: 'Пора усложнить:', text: `→ ${advice.next.name}`, button: 'Перейти', done: `Новый вариант: ${advice.next.name}`, apply: (d: AppData) => switchVariant(d, ex.id, advice.next.id) }
+      : advice.kind === 'heavier'
+        ? { title: 'Пора прибавить вес:', text: `→ ${num(advice.weight, 2)} кг`, button: 'Прибавить', done: `Новый вес: ${num(advice.weight, 2)} кг`, apply: (d: AppData) => setWeight(d, ex.id, advice.weight) }
+        : { title: 'Пора сократить отдых:', text: `${blockRest} → ${advice.restSec} с`, button: 'Сократить', done: `Отдых теперь ${advice.restSec} с`, apply: (d: AppData) => setBlockRest(d, blockId, advice.restSec) }
   return (
     <div className="flex items-center gap-3 rounded-3xl bg-leaf p-3 pl-4">
       <div className="min-w-0 flex-1 text-[15px]">
         {showName && <div className="text-sm text-dim">{currentVariant(ex).name}</div>}
-        <span className="font-semibold text-green">{harder ? 'Пора усложнить:' : 'Пора сократить отдых:'}</span>{' '}
-        {harder ? `→ ${advice.next.name}` : `${blockRest} → ${advice.restSec} с`}
+        <span className="font-semibold text-green">{title}</span> {text}
       </div>
-      <button type="button" className="btn btn-main shrink-0" onClick={apply}>{harder ? 'Перейти' : 'Сократить'}</button>
+      <button type="button" className="btn btn-main shrink-0" onClick={() => { update(apply); notify(done) }}>{button}</button>
     </div>
   )
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AdviceBanner, setBlockRest, switchVariant } from '../components/AdviceBanner'
 import { MuscleIcon } from '../components/Figure'
-import { Bar, Confirm, Icon, Modal, NumberInput, Ring, Segmented } from '../components/ui'
+import { Bar, Confirm, Icon, Modal, Ring, Segmented } from '../components/ui'
+import { restText, WheelSheet } from '../components/Wheel'
 import { formatClock } from '../lib/date'
 import { signal, type Signal } from '../lib/feedback'
-import { plural, range, unit, weightLabel } from '../lib/format'
+import { num, plural, range, unit, weightLabel } from '../lib/format'
 import { useNow, useWakeLock } from '../lib/hooks'
 import * as S from '../lib/session'
 import {
@@ -12,13 +13,12 @@ import {
 } from '../lib/training'
 import { useStore } from '../store'
 import type { ActiveSession, CircuitBlock, EmomBlock, Exercise, MinuteResult, Rir, SessionRow, SetKind } from '../types'
-import { taskText } from './Home'
+import { taskText } from './Workouts'
 
 const RIRS: [Rir, string][] = [['easy', RIR_LABEL.easy], ['ok', RIR_LABEL.ok], ['fail', RIR_LABEL.fail]]
-const RESTS = [0, 30, 45, 60, 75, 90, 120, 150, 180]
-const restText = (sec: number) => (sec === 0 ? 'без отдыха' : sec < 60 ? `${sec} с` : `${Math.floor(sec / 60)} мин${sec % 60 ? ` ${sec % 60} с` : ''}`)
 
 const goalText = (g: Goal, u: string) => {
+  if (g.kind === 'heavier') return `прибавить до ${num(g.weight, 2)} кг`
   if (g.kind === 'harder') return 'пора на вариант сложнее'
   if (g.kind === 'less-rest') return 'сократить отдых'
   return `${range(g.from, g.to)} ${u}`
@@ -125,14 +125,15 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={`Тренировка ${s.workoutId}`}>
+    <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={s.name}>
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4">
         <header className="sticky top-0 z-20 -mx-4 bg-bg/90 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-lg">
           <div className="grid grid-cols-[3rem_1fr_3rem] items-center gap-3">
             <button type="button" className="btn btn-icon" onClick={() => { change(S.pause); onExit() }} aria-label="Выйти, тренировка останется на паузе"><Icon name="back" /></button>
-            <div className="text-center">
+            <div className="min-w-0 text-center">
               <div className="big text-2xl leading-none">{formatClock(S.activeMs(s, now) / 1000)}</div>
-              <div className="mt-1 text-sm text-dim">Тренировка {s.workoutId} · {progress.done} из {progress.total}</div>
+              <div className="mt-1 truncate text-sm text-dim">{s.name}</div>
+              <div className="text-sm text-dim">{progress.done} из {progress.total}</div>
             </div>
             <button type="button" className="btn btn-icon" onClick={() => change(S.pause)} aria-label="Пауза"><Icon name="pause" /></button>
           </div>
@@ -156,7 +157,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
               {!awake && <p className="px-3 text-sm text-dim">Экран может погаснуть. Таймеры продолжат идти, но сигнал лучше слышно с включённым экраном.</p>}
               {s.blocks.map((b) => (
                 <section key={b.id} className="space-y-2">
-                  <h2 className="section">{b.name}{b.kind === 'circuit' && b.exercises.length > 1 && ' · чередуй по кругу'}</h2>
+                  {(b.kind === 'emom' || b.exercises.length > 1) && <h2 className="section">{b.kind === 'emom' ? 'EMOM' : 'Суперсет · чередуй по кругу'}</h2>}
                   {b.kind === 'circuit' ? (
                     b.exercises.map((e) => <ExerciseCard key={e.id} session={s} block={b} ex={e} next={next} now={now} change={change} onCheck={(r) => check(e, b, r)} />)
                   ) : (
@@ -230,8 +231,9 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
   const [dialog, setDialog] = useState<'menu' | 'variant' | 'rest' | number | null>(null)
   const v = currentVariant(ex)
   const rows = s.rows[ex.id] ?? []
+  const [wheel, setWheel] = useState<SessionRow | null>(null)
   const last = sameVariantLogs(data.workouts, ex).at(-1)
-  const other = last ? null : lastLog(data.workouts, ex.id)
+  const other = last ? null : lastLog(data.workouts, ex.family)
   const prev = last ?? other
   const isTime = v.type === 'time'
   const untouched = rows.every((r) => !r.done)
@@ -252,7 +254,7 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
       {prev && (
         <p className="mt-3 text-sm text-dim">
           В прошлый раз: <span className="font-semibold text-ink">{workSets(prev).map((x) => x.value).join(' · ')}</span>
-          {other ? ` (${other.name})` : ''}
+          {other && other.variantId !== v.id ? ` (${other.name})` : ''}
         </p>
       )}
       {untouched && <div className="mt-3 empty:hidden"><AdviceBanner ex={ex} blockId={block.id} blockRest={block.restSec} /></div>}
@@ -269,23 +271,23 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
             const isNext = next?.exerciseId === ex.id && next.rowId === r.id
             const timing = s.stopwatch?.exerciseId === ex.id && s.stopwatch.rowId === r.id
             const value = timing ? S.stopwatchSec(s, now) : r.value
-            const cell = `h-12 w-full min-w-0 rounded-full border text-center text-lg font-semibold tabular-nums ${r.done ? 'border-[#b9dcb8] bg-leaf text-green' : isNext ? 'border-ink bg-card' : 'border-[#c9c9c0] bg-card text-dim'}`
+            const cell = `h-12 w-full min-w-0 rounded-full border text-center text-lg font-semibold tabular-nums ${r.done ? 'border-leaf-line bg-leaf text-green' : isNext ? 'border-ink bg-card' : 'border-edge bg-card text-dim'}`
             const step = isTime ? 5 : 1
             const bump = (n: number) => change((a) => S.patchRow(a, ex.id, r.id, { value: Math.max(0, r.value + n) }))
             return (
               <li key={r.id} id={`row-${ex.id}:${r.id}`}>
                 <div className="grid grid-cols-[3rem_1fr_1fr_3rem] items-center gap-2">
-                  <button type="button" onClick={() => setDialog(r.id)} aria-label={`Изменить: ${name}`} className={`grid size-12 place-items-center rounded-full border font-semibold ${r.done ? 'border-green bg-green text-white' : 'border-[#c9c9c0]'}`}>{badge}</button>
-                  <NumberInput label={`Вес, ${name}`} value={r.weight} max={1000} decimals disabled={r.done} onCommit={(weight) => change((a) => S.patchRow(a, ex.id, r.id, { weight }))} className={cell} />
-                  <NumberInput label={`${isTime ? 'Секунды' : 'Повторы'}, ${name}`} value={value} max={9999} disabled={r.done || timing} onCommit={(n) => change((a) => S.patchRow(a, ex.id, r.id, { value: n }))} className={cell} />
-                  <button type="button" onClick={() => onCheck(r)} aria-pressed={r.done} aria-label={`Готово: ${name}`} className={`grid size-12 place-items-center rounded-full border ${r.done ? 'border-[#b9dcb8] bg-leaf text-green' : isNext ? 'border-ink bg-ink text-white' : 'border-[#8d8e82] text-dim'}`}><Icon name="check" /></button>
+                  <button type="button" onClick={() => setDialog(r.id)} aria-label={`Изменить: ${name}`} className={`grid size-12 place-items-center rounded-full border font-semibold ${r.done ? 'border-green bg-green text-on' : 'border-edge'}`}>{badge}</button>
+                  <button type="button" aria-label={`Вес, ${name}: ${num(r.weight, 2)}`} disabled={r.done || timing} onClick={() => setWheel(r)} className={cell}>{num(r.weight, 2)}</button>
+                  <button type="button" aria-label={`${isTime ? 'Секунды' : 'Повторы'}, ${name}: ${value}`} disabled={r.done || timing} onClick={() => setWheel(r)} className={cell}>{value}</button>
+                  <button type="button" onClick={() => onCheck(r)} aria-pressed={r.done} aria-label={`Готово: ${name}`} className={`grid size-12 place-items-center rounded-full border ${r.done ? 'border-leaf-line bg-leaf text-green' : isNext ? 'border-ink bg-ink text-on' : 'border-edge-strong text-dim'}`}><Icon name="check" /></button>
                 </div>
                 {r.done && r.rir && <p className="mt-1 text-center text-xs text-dim">{RIR_LABEL[r.rir]}</p>}
                 {isNext && !r.done && (
                   <div className="mt-2 grid grid-cols-[3rem_1fr_3rem] items-center gap-2 rounded-full bg-bg p-1">
                     <button type="button" className="btn btn-icon" disabled={timing} onClick={() => bump(-step)} aria-label={`Меньше на ${step}`}><Icon name="minus" /></button>
                     {isTime ? (
-                      <button type="button" className={`btn px-2 ${timing ? 'border-clay text-[#a8432a]' : ''}`} onClick={() => change(timing ? S.stopStopwatch : (a, t) => S.startStopwatch(a, ex.id, r.id, t))}>
+                      <button type="button" className={`btn px-2 ${timing ? 'border-clay text-rust' : ''}`} onClick={() => change(timing ? S.stopStopwatch : (a, t) => S.startStopwatch(a, ex.id, r.id, t))}>
                         <Icon name={timing ? 'pause' : 'timer'} size={20} /> {timing ? 'Стоп' : 'Секундомер'}
                       </button>
                     ) : (
@@ -317,7 +319,7 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
       )}
       {dialog === 'variant' && (
         <Modal title="Вариант упражнения" onClose={close}>
-          <p className="mb-3 px-1 text-sm text-dim">От лёгкого к сложному. Выбор сохранится в программе.</p>
+          <p className="mb-3 px-1 text-sm text-dim">От лёгкого к сложному. Выбор сохранится в тренировке.</p>
           <div className="grid gap-2">
             {ex.ladder.map((x) => (
               <button key={x.id} type="button" aria-pressed={x.id === v.id} className={`btn justify-between text-left ${x.id === v.id ? 'btn-on' : ''}`} onClick={() => { update((d) => switchVariant(d, ex.id, x.id)); close() }}>
@@ -328,12 +330,12 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
         </Modal>
       )}
       {dialog === 'rest' && (
-        <Modal title="Отдых после круга" onClose={close}>
-          <p className="mb-3 px-1 text-sm text-dim">Общий для блока «{block.name}». Сохранится в программе.</p>
-          <div className="grid grid-cols-3 gap-2">
-            {RESTS.map((sec) => <button key={sec} type="button" aria-pressed={sec === block.restSec} className={`btn px-1 ${sec === block.restSec ? 'btn-on' : ''}`} onClick={() => { update((d) => setBlockRest(d, block.id, sec)); close() }}>{restText(sec)}</button>)}
-          </div>
-        </Modal>
+        <WheelSheet title="Отдых" hint={block.exercises.length > 1 ? 'Действует после круга суперсета. Сохранится в тренировке.' : 'Сохранится в тренировке.'} fields={[{ kind: 'rest', label: 'Между подходами', value: block.restSec }]}
+          onSave={([sec]) => update((d) => setBlockRest(d, block.id, sec))} onClose={close} />
+      )}
+      {wheel && (
+        <WheelSheet title={v.name} fields={[{ kind: 'weight', label: 'Вес, кг', value: wheel.weight }, { kind: 'number', label: isTime ? 'Секунды' : v.type === 'reps_per_side' ? 'На сторону' : 'Повторы', value: wheel.value, min: 0, max: isTime ? 600 : 100 }]}
+          onSave={([weight, value]) => change((a) => S.setRow(a, ex.id, wheel.id, weight, value))} onClose={() => setWheel(null)} />
       )}
       {picked && (
         <Modal title="Вид подхода" onClose={close}>

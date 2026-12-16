@@ -32,7 +32,7 @@ const Confetti = () => {
 /** Тост, а для рекорда ещё вспышка и конфетти. */
 export const Toasts = () => {
   const { toast } = useStore()
-  const tone = { info: 'bg-ink text-white', error: 'bg-danger text-white', record: 'bg-green text-white' }
+  const tone = { info: 'bg-ink text-on', error: 'bg-danger text-on', record: 'bg-green text-on' }
   return (
     <>
       {toast?.tone === 'record' && <Confetti key={toast.id} />}
@@ -40,7 +40,7 @@ export const Toasts = () => {
         {toast && (
           <div key={toast.id} className={`toast-in rounded-3xl px-4 py-3 text-center ${tone[toast.tone]}`}>
             <div className={`font-semibold ${toast.tone === 'record' ? 'text-lg' : ''}`}>{toast.text}</div>
-            {toast.detail && <div className="text-sm text-white/85">{toast.detail}</div>}
+            {toast.detail && <div className="text-sm opacity-85">{toast.detail}</div>}
           </div>
         )}
       </div>

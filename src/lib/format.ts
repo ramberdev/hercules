@@ -23,4 +23,4 @@ export const unit = (type: ExerciseType): string =>
   type === 'time' ? 'с' : type === 'reps_per_side' ? 'на сторону' : 'повт.'
 
 export const range = (min: number, max: number): string => (min === max ? `${min}` : `${min}–${max}`)
-export const weightLabel = (kg: number): string => (kg > 0 ? `${num(kg)} кг` : 'свой вес')
+export const weightLabel = (kg: number): string => (kg > 0 ? `${num(kg, 2)} кг` : 'свой вес')

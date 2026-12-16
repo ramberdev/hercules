@@ -1,14 +1,9 @@
-import type {
-  Block, CircuitBlock, CompletedWorkout, Exercise, LoggedEmom, LoggedExercise, Muscle, Program, Rir, Variant, WorkoutId,
-} from '../types'
+import type { CompletedWorkout, Exercise, LoggedEmom, LoggedExercise, Muscle, Rir, Variant } from '../types'
 import { plural } from './format'
+import { MUSCLE_IDS } from './library'
 import { familyNoun } from './program'
 
 export const byTime = (workouts: CompletedWorkout[]) => [...workouts].sort((a, b) => a.startedAt - b.startedAt)
-
-/** Следующая тренировка противоположна последней выполненной; пропуски ничего не ломают. */
-export const nextWorkoutId = (workouts: CompletedWorkout[]): WorkoutId =>
-  byTime(workouts).at(-1)?.workoutId === 'A' ? 'B' : 'A'
 
 export const currentVariant = (ex: Exercise): Variant =>
   ex.ladder.find((v) => v.id === ex.variantId) ?? ex.ladder[0]
@@ -23,20 +18,30 @@ export const sameVariantLogs = (workouts: CompletedWorkout[], ex: Exercise): Log
   const v = currentVariant(ex)
   return byTime(workouts).flatMap((w) =>
     w.exercises.filter(
-      (e) => e.exerciseId === ex.id && e.variantId === v.id && e.weight === v.weight && e.type === v.type && workSets(e).length > 0,
+      (e) => e.family === ex.family && e.variantId === v.id && e.weight === v.weight && e.type === v.type && workSets(e).length > 0,
     ),
   )
 }
 
 /** Последнее выполнение упражнения в любом варианте. */
-export const lastLog = (workouts: CompletedWorkout[], exerciseId: string): LoggedExercise | null =>
-  byTime(workouts).flatMap((w) => w.exercises.filter((e) => e.exerciseId === exerciseId && workSets(e).length > 0)).at(-1) ?? null
+export const lastLog = (workouts: CompletedWorkout[], family: string): LoggedExercise | null =>
+  byTime(workouts).flatMap((w) => w.exercises.filter((e) => e.family === family && workSets(e).length > 0)).at(-1) ?? null
 
 export type Goal =
   | { kind: 'range'; from: number; to: number }
   | { kind: 'reps'; from: number; to: number }
   | { kind: 'harder'; next: Variant; from: number; to: number }
+  | { kind: 'heavier'; weight: number; from: number; to: number }
   | { kind: 'less-rest'; from: number; to: number }
+
+/** Шаг прибавки: мелкие веса растут по килограмму, остальные по 2,5. */
+const heavierThan = (kg: number) => kg + (kg < 10 ? 1 : 2.5)
+
+/** Следующий вес. null, если упражнение без веса или у него есть варианты сложнее. */
+const nextWeight = (ex: Exercise, last: LoggedExercise): number | null => {
+  const top = Math.max(0, ...workSets(last).map((s) => s.weight))
+  return ex.ladder.length === 1 && top > 0 ? heavierThan(top) : null
+}
 
 const hitMaxEverywhere = (log: LoggedExercise, max: number) => {
   const sets = workSets(log)
@@ -50,7 +55,9 @@ export const goalFor = (workouts: CompletedWorkout[], ex: Exercise, round: numbe
   if (!last) return { kind: 'range', from: v.min, to: v.max }
   if (hitMaxEverywhere(last, v.max)) {
     const next = nextVariant(ex)
-    return next ? { kind: 'harder', next, from: v.max, to: v.max } : { kind: 'less-rest', from: v.max, to: v.max }
+    if (next) return { kind: 'harder', next, from: v.max, to: v.max }
+    const weight = nextWeight(ex, last)
+    return weight ? { kind: 'heavier', weight, from: v.max, to: v.max } : { kind: 'less-rest', from: v.max, to: v.max }
   }
   const sets = workSets(last)
   const prev = sets[Math.min(round, sets.length - 1)].value
@@ -68,7 +75,7 @@ export const suggestSet = (workouts: CompletedWorkout[], ex: Exercise, round: nu
   }
 }
 
-export type Advice = { kind: 'harder'; next: Variant } | { kind: 'less-rest'; restSec: number } | null
+export type Advice = { kind: 'harder'; next: Variant } | { kind: 'heavier'; weight: number } | { kind: 'less-rest'; restSec: number } | null
 const MIN_REST = 30
 
 /**
@@ -79,7 +86,8 @@ export const adviceFor = (workouts: CompletedWorkout[], ex: Exercise, blockRest:
   const next = nextVariant(ex)
   let logs = sameVariantLogs(workouts, ex)
   // Когда лестница закончилась, сокращаем отдых и считаем серию заново для нового отдыха.
-  if (!next) logs = logs.filter((l) => l.restSec === blockRest)
+  const canAddWeight = ex.ladder.length === 1 && logs.some((l) => workSets(l).some((s) => s.weight > 0))
+  if (!next && !canAddWeight) logs = logs.filter((l) => l.restSec === blockRest)
   const recent = logs.slice(-3)
   const { max } = currentVariant(ex)
   const isEasy = (l: LoggedExercise) => {
@@ -88,6 +96,8 @@ export const adviceFor = (workouts: CompletedWorkout[], ex: Exercise, blockRest:
   }
   if (recent.length < 3 || !recent.every(isEasy)) return null
   if (next) return { kind: 'harder', next }
+  const weight = nextWeight(ex, recent[2])
+  if (weight) return { kind: 'heavier', weight }
   return blockRest > MIN_REST ? { kind: 'less-rest', restSec: Math.max(MIN_REST, blockRest - 15) } : null
 }
 
@@ -196,50 +206,9 @@ export const RIR_LABEL: Record<Rir, string> = { easy: 'Легко', ok: 'Нор�
 
 /* ── Мышцы ─────────────────────────────────────────── */
 
-export const MUSCLE_LABEL: Record<Muscle, string> = {
-  legs: 'Ноги', glutes: 'Ягодицы и задняя поверхность', chest: 'Грудь', back: 'Спина', shoulders: 'Плечи', arms: 'Руки', core: 'Кор и хват',
-}
-export const MUSCLE_IDS = Object.keys(MUSCLE_LABEL) as Muscle[]
-
 /** Рабочие подходы по группам мышц. */
 export const setsByMuscle = (workouts: CompletedWorkout[]): Record<Muscle, number> => {
   const out = Object.fromEntries(MUSCLE_IDS.map((m) => [m, 0])) as Record<Muscle, number>
   for (const w of workouts) for (const e of w.exercises) out[e.muscle] += workSets(e).length
-  return out
-}
-
-/* ── Правки программы ──────────────────────────────── */
-
-export const mapExercise = (program: Program, exerciseId: string, fn: (e: Exercise) => Exercise): Program => {
-  const inBlocks = (blocks: Block[]) =>
-    blocks.map((b) =>
-      b.kind === 'circuit' ? { ...b, exercises: b.exercises.map((e) => (e.id === exerciseId ? fn(e) : e)) } : b,
-    )
-  return { A: inBlocks(program.A), B: inBlocks(program.B) }
-}
-
-export const mapBlock = (program: Program, blockId: string, fn: (b: Block) => Block): Program => ({
-  A: program.A.map((b) => (b.id === blockId ? fn(b) : b)),
-  B: program.B.map((b) => (b.id === blockId ? fn(b) : b)),
-})
-
-/** Сдвигает упражнение на шаг; на краю блока переносит его в соседний блок с кругами. */
-export const moveExercise = (blocks: Block[], exerciseId: string, dir: -1 | 1): Block[] => {
-  const out = blocks.map((b) => (b.kind === 'circuit' ? { ...b, exercises: [...b.exercises] } : b))
-  const circuits = out.filter((b): b is CircuitBlock => b.kind === 'circuit')
-  const bi = circuits.findIndex((b) => b.exercises.some((e) => e.id === exerciseId))
-  if (bi < 0) return blocks
-  const list = circuits[bi].exercises
-  const i = list.findIndex((e) => e.id === exerciseId)
-  const target = i + dir
-  if (target >= 0 && target < list.length) {
-    ;[list[i], list[target]] = [list[target], list[i]]
-    return out
-  }
-  const neighbour = circuits[bi + dir]
-  if (!neighbour) return blocks
-  const [moved] = list.splice(i, 1)
-  if (dir < 0) neighbour.exercises.push(moved)
-  else neighbour.exercises.unshift(moved)
   return out
 }

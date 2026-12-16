@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 /* ── Иконки ────────────────────────────────────────── */
 const PATHS = {
@@ -77,7 +77,7 @@ export const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
 /* ── Прогресс ──────────────────────────────────────── */
 const unitRatio = (x: number) => Math.min(1, Math.max(0, x))
 
-export const Bar = ({ ratio, label, color = '#6f715f' }: { ratio: number; label: string; color?: string }) => (
+export const Bar = ({ ratio, label, color = 'var(--color-olive)' }: { ratio: number; label: string; color?: string }) => (
   <div className="h-2 rounded-full bg-mist" role="progressbar" aria-label={label} aria-valuenow={Math.round(unitRatio(ratio) * 100)} aria-valuemin={0} aria-valuemax={100}>
     <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${unitRatio(ratio) * 100}%`, background: ratio >= 1 ? 'var(--color-green)' : color }} />
   </div>
@@ -91,8 +91,8 @@ export const Gauge = ({ ratio, value, label, icon, onClick }: { ratio: number; v
     <button type="button" onClick={onClick} className="group flex flex-col items-center" aria-label={`${label}: ${value}`}>
       <span className="relative block aspect-square w-full max-w-[86px]">
         <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
-          <circle {...arc} stroke="#fff" strokeDasharray={`${len} 400`} />
-          {ratio > 0 && <circle {...arc} stroke={ratio >= 1 ? 'var(--color-green)' : '#85876f'} strokeDasharray={`${len * unitRatio(ratio)} 400`} />}
+          <circle {...arc} stroke="var(--color-card)" strokeDasharray={`${len} 400`} />
+          {ratio > 0 && <circle {...arc} stroke={ratio >= 1 ? 'var(--color-green)' : 'var(--color-olive)'} strokeDasharray={`${len * unitRatio(ratio)} 400`} />}
         </svg>
         <span className="absolute inset-0 grid place-items-center text-[15px] font-semibold tabular-nums">{value}</span>
         <span className="absolute inset-x-0 bottom-0 grid place-items-center text-dim"><Icon name={icon} size={19} /></span>
@@ -153,7 +153,7 @@ export const NumberInput = ({ value, onCommit, label, min = 0, max = 1e6, decima
   const parse = (text: string): number | null => {
     const n = Number(text.replace(',', '.').replace(/\s/g, ''))
     if (!text.trim() || !Number.isFinite(n)) return null
-    return decimals ? Math.round(n * 10) / 10 : Math.round(n)
+    return decimals ? Math.round(n * 100) / 100 : Math.round(n)
   }
   return (
     <input
@@ -204,7 +204,8 @@ export const Segmented = <T extends string>({ value, options, onChange, label }:
 export const Modal = ({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) => {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
-  useEffect(() => {
+  // Раньше эффектов содержимого: барабаны могут прокрутиться только в уже открытом окне.
+  useLayoutEffect(() => {
     const d = ref.current
     d?.showModal()
     return () => d?.close()

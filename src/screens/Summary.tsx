@@ -13,8 +13,8 @@ export function Summary({ workout: w, onClose }: { workout: CompletedWorkout; on
     <div className="fixed inset-0 z-40 overflow-y-auto bg-bg" role="dialog" aria-modal="true" aria-label="Итоги тренировки">
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+2rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)]">
         <header className="text-center">
-          <span className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-green text-white"><Icon name="check" size={34} /></span>
-          <h1 className="h1">Тренировка {w.workoutId} готова</h1>
+          <span className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-green text-on"><Icon name="check" size={34} /></span>
+          <h1 className="h1">{w.name}: готово</h1>
           <p className="mt-1 text-dim">{formatDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </header>
         <div className="card p-4"><VolumeStats workout={w} /></div>

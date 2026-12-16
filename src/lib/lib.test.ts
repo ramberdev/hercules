@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { CompletedWorkout, Exercise, LoggedExercise, Rir, WorkoutId } from '../types'
+import type { CompletedWorkout, Exercise, LoggedExercise, Plan, Rir } from '../types'
 import { addDays, dayNumber, formatClock, isDateKey, toKey, weekStart } from './date'
 import { plural, signed } from './format'
-import { defaultProgram } from './program'
+import { fixture } from './fixture'
+import { EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, NO_FILTER, TARGETS, toPlanExercise } from './library'
+import * as P from './plans'
 import * as H from './health'
 import * as S from './session'
-import { activeStreak, heatmap, nextTrainingDay, stepsStreak, weekSummary, weightPace, weightProgress, weightSeries } from './stats'
+import { activeStreak, heatmap, stepsStreak, weekSummary, weightPace, weightProgress, weightSeries } from './stats'
 import { defaultData, loadData, parseData, serialize, STORAGE_KEY } from './storage'
 import {
-  adviceFor, goalFor, isNewRecord, moveExercise, nextWorkoutId, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
+  adviceFor, goalFor, isNewRecord, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
 } from './training'
 
-const program = defaultProgram()
+const program = fixture()
+const plan = (id: 'A' | 'B', p = program): Plan => ({ id, name: `Тренировка ${id}`, blocks: p[id], archived: false, createdAt: 0 })
 const find = (id: string): Exercise => {
   for (const b of [...program.A, ...program.B])
     if (b.kind === 'circuit') {
@@ -27,8 +30,8 @@ const log = (values: number[], over: Partial<LoggedExercise> = {}, rir: Rir | nu
   min: 12, max: 20, rounds: values.length, restSec: 60, sets: values.map((value) => ({ kind: 'work' as const, weight: over.weight ?? 19, value, rir })), ...over,
 })
 let clock = 0
-const workout = (date: string, exercises: LoggedExercise[] = [], workoutId: WorkoutId = 'A'): CompletedWorkout => ({
-  id: `${date}-${clock}`, workoutId, date, startedAt: dayNumber(date) * 86_400_000 + clock++, finishedAt: 0,
+const workout = (date: string, exercises: LoggedExercise[] = [], workoutId = 'A'): CompletedWorkout => ({
+  id: `${date}-${clock}`, workoutId, name: `Тренировка ${workoutId}`, date, startedAt: dayNumber(date) * 86_400_000 + clock++, finishedAt: 0,
   durationSec: 2400, exercises, emoms: [],
 })
 
@@ -67,18 +70,6 @@ describe('формат', () => {
   })
 })
 
-describe('чередование A/B', () => {
-  it('начинает с A и чередует по последней выполненной', () => {
-    expect(nextWorkoutId([])).toBe('A')
-    expect(nextWorkoutId([workout('2026-12-01')])).toBe('B')
-    expect(nextWorkoutId([workout('2026-12-03', [], 'B'), workout('2026-12-01')])).toBe('A')
-  })
-  it('находит следующий тренировочный день', () => {
-    expect(nextTrainingDay([1, 3, 5], '2026-12-18')).toBe('2026-12-21')
-    expect(nextTrainingDay([], '2026-12-18')).toBeNull()
-  })
-})
-
 describe('цель на сегодня', () => {
   it('без истории показывает диапазон', () => {
     expect(goalFor([], squat, 0)).toEqual({ kind: 'range', from: 12, to: 20 })
@@ -103,7 +94,7 @@ describe('цель на сегодня', () => {
   })
   it('для времени шаг 5 секунд', () => {
     const carry = find('a-carry')
-    const l = log([45], { exerciseId: 'a-carry', variantId: 'carry-walk', weight: 38, type: 'time' })
+    const l = log([45], { exerciseId: 'a-carry', family: 'carry', variantId: 'carry-walk', weight: 38, type: 'time' })
     expect(goalFor([workout('2026-12-01', [l])], carry, 0)).toEqual({ kind: 'reps', from: 50, to: 55 })
   })
   it('после смены варианта начинает с диапазона', () => {
@@ -238,7 +229,7 @@ describe('вес', () => {
 })
 
 describe('ход тренировки', () => {
-  const start = (ws: CompletedWorkout[] = []) => S.startSession(program, 'A', ws, 0, 's')
+  const start = (ws: CompletedWorkout[] = []) => S.startSession(plan('A'), ws, 0, 's')
   const doNext = (s: ReturnType<typeof start>, now = 0) => {
     const n = S.nextRow(s)!
     return S.completeRow(s, n.exerciseId, n.rowId, now)
@@ -319,7 +310,7 @@ describe('ход тренировки', () => {
     expect(s.stopwatch).toBeNull()
   })
   it('EMOM отсчитывает минуты и сохраняет отметки', () => {
-    let s = S.startSession(program, 'B', [], 0, 's')
+    let s = S.startSession(plan('B'), [], 0, 's')
     expect(S.emomClock(s, 'b3', 10, 0).status).toBe('ready')
     s = S.startEmom(s, 'b3', 1000)
     expect(S.emomClock(s, 'b3', 10, 800)).toEqual({ status: 'running', minute: 0, secondsLeft: 60 })
@@ -331,20 +322,24 @@ describe('ход тренировки', () => {
     expect(S.finishSession(s, 700_000).emoms[0].results[1]).toBe('done')
   })
   it('смена варианта перезаполняет строки, но не трогает начатое', () => {
-    const s = S.switchSessionVariant(start(), 'a-squat', 'squat-double', [])
+    const s = S.changeSessionExercise(start(), 'a-squat', (e) => ({ ...e, variantId: 'squat-double' }), [])
     expect(s.rows['a-squat'][0]).toMatchObject({ weight: 38, value: 10 })
     const begun = doNext(start())
-    expect(S.switchSessionVariant(begun, 'a-squat', 'squat-double', [])).toBe(begun)
+    expect(S.changeSessionExercise(begun, 'a-squat', (e) => ({ ...e, variantId: 'squat-double' }), [])).toBe(begun)
+  })
+  it('новый вес переходит на следующие подходы, но не на сделанные', () => {
+    const s = S.setRow(doNext(start()), 'a-squat', 1, 22.5, 15)
+    expect(s.rows['a-squat'].map((r) => [r.weight, r.value])).toEqual([[19, 12], [22.5, 15], [22.5, 12], [22.5, 12]])
   })
   it('пропускает пустые блоки', () => {
-    const p = defaultProgram()
+    const p = fixture()
     if (p.A[0].kind === 'circuit') p.A[0].exercises = []
-    expect(S.startSession(p, 'A', [], 0, 's').blocks).toHaveLength(2)
+    expect(S.startSession(plan('A', p), [], 0, 's').blocks).toHaveLength(2)
     expect(S.hasContent([p.A[0]])).toBe(false)
   })
   it('история не меняется от правок программы', () => {
-    const p = defaultProgram()
-    const w = S.finishSession(doNext(S.startSession(p, 'A', [], 0, 's')), 0)
+    const p = fixture()
+    const w = S.finishSession(doNext(S.startSession(plan('A', p), [], 0, 's')), 0)
     if (p.A[0].kind === 'circuit') Object.assign(p.A[0].exercises[0].ladder[0], { name: 'X', weight: 99 })
     expect(w.exercises[0]).toMatchObject({ name: 'Гоблет-присед', weight: 19 })
   })
@@ -400,29 +395,99 @@ describe('активность и период', () => {
   })
 })
 
-describe('порядок упражнений', () => {
-  const ids = (bs: ReturnType<typeof moveExercise>) => bs.map((b) => (b.kind === 'circuit' ? b.exercises.map((e) => e.id) : []))
-  it('двигает внутри блока и между блоками', () => {
-    expect(ids(moveExercise(program.A, 'a-squat', 1))[0]).toEqual(['a-pushup', 'a-squat'])
-    expect(ids(moveExercise(program.A, 'a-rdl', -1)).slice(0, 2)).toEqual([['a-squat', 'a-pushup', 'a-rdl'], ['a-row']])
-    expect(moveExercise(program.A, 'a-squat', -1)).toBe(program.A)
+describe('база упражнений', () => {
+  it('id уникальны, таксономия заполнена', () => {
+    expect(new Set(LIBRARY.map((e) => e.id)).size).toBe(LIBRARY.length)
+    expect(new Set(LIBRARY.map((e) => e.name)).size).toBe(LIBRARY.length)
+    for (const e of LIBRARY) {
+      expect(TARGETS[e.muscle], e.id).toContain(e.target)
+      expect(EQUIPMENT_IDS, e.id).toContain(e.equipment)
+      expect(['reps', 'reps_per_side', 'time'], e.id).toContain(e.type)
+      expect(e.en, e.id).toBeTruthy()
+    }
+  })
+  it('ищет по-русски, по-английски и без ё', () => {
+    const ids = (query: string) => filterExercises(LIBRARY, { ...NO_FILTER, query }).map((e) => e.id)
+    expect(ids('жим лежа штанг')).toContain('bench-press')
+    expect(ids('bench press')).toContain('bench-press')
+    expect(ids('абракадабра')).toEqual([])
+  })
+  it('фильтры складываются', () => {
+    const list = filterExercises(LIBRARY, { ...NO_FILTER, muscle: 'legs', mechanic: 'isolation', weighted: false })
+    expect(list.length).toBeGreaterThan(0)
+    expect(list.every((e) => e.muscle === 'legs' && e.mechanic === 'isolation' && !isWeighted(e))).toBe(true)
+    expect(groupExercises(LIBRARY, 'legs').map(([t]) => t)).toEqual(TARGETS.legs)
+    expect(groupExercises(LIBRARY, null)).toHaveLength(7)
+  })
+  it('упражнение базы получает диапазон и вес', () => {
+    const bench = LIBRARY.find((e) => e.id === 'bench-press')!
+    expect(toPlanExercise(bench, 'x').ladder[0]).toMatchObject({ weight: 20, min: 8, max: 12 })
+    expect(toPlanExercise(bench, 'x', 62.5).ladder[0].weight).toBe(62.5)
+  })
+})
+
+describe('свои тренировки', () => {
+  const ex = (id: string) => toPlanExercise(LIBRARY.find((e) => e.id === id)!, `${id}-x`)
+  const blocks = () => [P.singleBlock('1', ex('squat')), P.singleBlock('2', ex('plank')), P.singleBlock('3', ex('dips'))]
+  const ids = (bs: ReturnType<typeof P.moveBlock>) => bs.map((b) => (b.kind === 'circuit' ? b.exercises.map((e) => e.variantId) : []))
+  it('двигает, объединяет в суперсет и разъединяет', () => {
+    expect(ids(P.moveBlock(blocks(), '1', 1))).toEqual([['plank'], ['squat'], ['dips']])
+    expect(ids(P.moveBlock(blocks(), '1', -1))).toEqual([['squat'], ['plank'], ['dips']])
+    const linked = P.linkNext(blocks(), '1')
+    expect(ids(linked)).toEqual([['squat', 'plank'], ['dips']])
+    expect(P.linkNext(blocks(), '3')).toHaveLength(3)
+    let n = 0
+    const apart = P.unlink(linked, '1', () => `u${n++}`)
+    expect(ids(apart)).toEqual([['squat'], ['plank'], ['dips']])
+    expect(new Set(apart.map((b) => b.id)).size).toBe(3)
+  })
+  it('удаляет блок вместе с последним упражнением', () => {
+    expect(P.removeExercise(blocks(), 'plank-x')).toHaveLength(2)
+    expect(ids(P.removeExercise(P.linkNext(blocks(), '1'), 'plank-x'))).toEqual([['squat'], ['dips']])
+  })
+  it('копия не делит id с оригиналом', () => {
+    let n = 0
+    const p = { ...P.newPlan('p', 'Ноги', 1), blocks: blocks() }
+    const copy = P.duplicatePlan(p, () => `n${n++}`, 2)
+    expect(copy.name).toBe('Ноги, копия')
+    expect(P.exercisesOf(copy.blocks).some((e) => P.exercisesOf(p.blocks).some((x) => x.id === e.id))).toBe(false)
+  })
+  it('первой предлагает ту, что давно не делали, и прячет архив', () => {
+    const plans = ['a', 'b', 'c'].map((id, i) => ({ ...P.newPlan(id, id, i), archived: id === 'c' }))
+    expect(P.plansInOrder(plans, [workout('2026-12-01', [], 'a')]).map((p) => p.id)).toEqual(['b', 'a'])
+  })
+  it('правка своего упражнения доходит до тренировок', () => {
+    const mine = { id: 'my', name: 'Тяга шины', muscle: 'back', target: 'Широчайшие', mechanic: 'compound', equipment: 'none', type: 'reps' } as const
+    const p = { ...P.newPlan('p', 'P', 0), blocks: [P.singleBlock('1', toPlanExercise({ ...mine, en: '', family: 'my' }, 'e'))] }
+    const [next] = P.syncCustom([p], { ...mine, name: 'Тяга колеса', muscle: 'legs' })
+    expect(P.exercisesOf(next.blocks)[0]).toMatchObject({ muscle: 'legs', ladder: [{ name: 'Тяга колеса' }] })
+  })
+  it('результат общий для одного движения в разных тренировках, совет — прибавить вес', () => {
+    const e = { ...ex('squat'), id: 'other' }
+    const l = log([12, 12, 12], { family: 'barbell-squat', variantId: 'squat', weight: 20, min: 8, max: 12 })
+    const ws = ['2026-12-01', '2026-12-03', '2026-12-05'].map((d) => workout(d, [l]))
+    expect(goalFor(ws, e, 0)).toMatchObject({ kind: 'heavier', weight: 22.5 })
+    expect(adviceFor(ws, e, 90)).toEqual({ kind: 'heavier', weight: 22.5 })
   })
 })
 
 describe('хранение', () => {
   it('экспорт и импорт возвращают те же данные, включая незавершённую тренировку', () => {
     const d = { ...defaultData(), weights: { '2026-12-01': 119.5 }, steps: { '2026-12-01': 8000 }, workouts: [workout('2026-12-01', [log([12], {}, 'ok')])] }
-    d.active = S.startEmom(S.startSession(program, 'B', [], 5, 's'), 'b3', 10)
+    d.active = S.startEmom(S.startSession(plan('B'), [], 5, 's'), 'b3', 10)
     expect(parseData(serialize(d))).toEqual({ ok: true, data: d, photos: [] })
   })
   it('переносит данные первой версии вместе с незаконченной тренировкой', () => {
     const v1 = JSON.parse(serialize(defaultData()))
     v1.version = 1
+    v1.program = fixture()
+    for (const k of ['plans', 'custom']) delete v1[k]
+    delete v1.settings.theme
     for (const k of ['measures', 'sleep', 'activities', 'water']) delete v1[k]
     for (const k of ['sleepGoalMin', 'activityGoalMin', 'waterGoalMl']) delete v1.settings[k]
     for (const b of [...v1.program.A, ...v1.program.B]) for (const e of b.exercises ?? []) delete e.muscle
     const { muscle: _m, ...old } = log([15, 14], {}, 'easy')
-    v1.workouts = [{ ...workout('2026-12-01'), exercises: [{ ...old, sets: [{ value: 15, rir: 'easy' }] }] }]
+    v1.workouts = [{ ...workout('2026-12-01'), name: undefined, exercises: [{ ...old, sets: [{ value: 15, rir: 'easy' }] }] }]
     v1.active = {
       id: 'x', workoutId: 'A', startedAt: 1, pausedAt: 5, pausedTotal: 0, lastSeen: 5, blocks: v1.program.A,
       pos: { block: 0, round: 0, ex: 1 }, phase: 'work', rest: null, stopwatch: { startAt: null, acc: 0 },
@@ -430,7 +495,13 @@ describe('хранение', () => {
     }
     const res = parseData(JSON.stringify(v1))
     if (!res.ok) throw new Error(res.error)
-    expect(res.data.version).toBe(2)
+    expect(res.data.version).toBe(3)
+    expect(res.data.plans.map((p) => [p.name, p.archived])).toEqual([['Тренировка A', true], ['Тренировка B', true]])
+    const last = res.data.plans[1].blocks.at(-1)!
+    expect(last.kind === 'emom' && last.odd[0].name).toBe('Махи гантелью')
+    expect(res.data.workouts[0].name).toBe('Тренировка A')
+    expect(res.data.active?.name).toBe('Тренировка A')
+    expect(res.data.settings.theme).toBe('auto')
     expect(res.data.workouts[0].exercises[0]).toMatchObject({ muscle: 'legs', sets: [{ kind: 'work', weight: 19, value: 15, rir: 'easy' }] })
     expect(res.data.active?.rows['a-squat'][0]).toMatchObject({ value: 17, done: true, rir: 'ok' })
     expect(S.nextRow(res.data.active!)).toEqual({ exerciseId: 'a-pushup', rowId: 0 })

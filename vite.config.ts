@@ -15,9 +15,9 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: base,
-        name: 'NEON GYM — домашние тренировки',
-        short_name: 'NEON GYM',
-        description: 'Трекер домашних тренировок, веса и шагов. Работает офлайн.',
+        name: 'Hercules: тренировки',
+        short_name: 'Hercules',
+        description: 'Трекер тренировок, веса и шагов. Работает офлайн.',
         lang: 'ru',
         start_url: base,
         scope: base,

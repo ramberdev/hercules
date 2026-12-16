@@ -45,8 +45,8 @@ export function BodyScreen() {
         <button type="button" className="btn btn-main" onClick={() => openSheet('measure')}>Записать</button>
       </header>
       <div className="grid grid-cols-2 gap-3">
-        {tile('weight', 'Вес', 'кг', weight, data.weights, '#cf5a38')}
-        {tile('waist', 'Талия', 'см', waist, data.measures.waist, '#2b8339')}
+        {tile('weight', 'Вес', 'кг', weight, data.weights, 'var(--color-clay)')}
+        {tile('waist', 'Талия', 'см', waist, data.measures.waist, 'var(--color-green)')}
       </div>
       <Card title="Цель по весу" aside={`${num(p.goal)} кг`}>
         <p className="mb-3"><span className="big text-2xl">{signed(-p.lost)} кг</span> <span className="text-dim">из {num(data.settings.loseKg)}</span></p>
@@ -94,7 +94,7 @@ const FigureMap = ({ onPick }: { onPick: (id: MeasureId) => void }) => {
         {MEASURE_IDS.map((id) => {
           const { y, x, half, left } = SPOTS[id]
           return (
-            <g key={id} stroke="#62635a" fill="none" vectorEffect="non-scaling-stroke">
+            <g key={id} stroke="var(--color-dim)" fill="none" vectorEffect="non-scaling-stroke">
               <ellipse cx={x} cy={y} rx={half} ry="2.4" strokeWidth="1.8" />
               <path d={left ? `M${x - half} ${y}H-8` : `M${x + half} ${y}H128`} strokeWidth=".6" />
             </g>

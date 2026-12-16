@@ -40,8 +40,8 @@ export function JournalScreen({ onBack }: { onBack: () => void }) {
             const w = data.workouts.find((x) => x.date === d)
             const walked = (data.steps[d] ?? 0) >= data.settings.stepsMin
             return d.startsWith(month) ? (
-              <button key={d} type="button" disabled={d > today} aria-pressed={d === day} onClick={() => setDay(d === day ? null : d)} aria-label={`${formatDate(d)}${w ? `, тренировка ${w.workoutId}` : ''}${walked ? ', норма шагов' : ''}`} className="grid h-12 place-items-center disabled:opacity-35">
-                <span className={`grid size-10 place-items-center rounded-full text-[15px] ${w ? 'bg-green font-semibold text-white' : walked ? 'bg-[#cfe6ce]' : ''} ${d === day ? 'ring-2 ring-ink ring-offset-2' : ''} ${d === today && !w ? 'font-bold underline' : ''}`}>{Number(d.slice(8))}</span>
+              <button key={d} type="button" disabled={d > today} aria-pressed={d === day} onClick={() => setDay(d === day ? null : d)} aria-label={`${formatDate(d)}${w ? `, тренировка «${w.name}»` : ''}${walked ? ', норма шагов' : ''}`} className="grid h-12 place-items-center disabled:opacity-35">
+                <span className={`grid size-10 place-items-center rounded-full text-[15px] ${w ? 'bg-green font-semibold text-on' : walked ? 'bg-walk' : ''} ${d === day ? 'ring-2 ring-ink ring-offset-2' : ''} ${d === today && !w ? 'font-bold underline' : ''}`}>{Number(d.slice(8))}</span>
               </button>
             ) : <span key={d} />
           })}
@@ -58,8 +58,8 @@ export function JournalScreen({ onBack }: { onBack: () => void }) {
         return (
           <article key={w.id} className="card p-4">
             <div className="mb-3 flex items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-sage text-lg font-bold">{w.workoutId}</span>
-              <h2 className="flex-1 font-semibold first-letter:uppercase">{formatDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-sage"><Icon name="dumbbell" /></span>
+              <div className="min-w-0 flex-1"><h2 className="leading-snug font-semibold">{w.name}</h2><p className="text-sm text-dim">{formatDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>
             </div>
             <VolumeStats workout={w} />
             <button type="button" className="btn mt-3 w-full" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : w.id)}>
@@ -77,7 +77,7 @@ export function JournalScreen({ onBack }: { onBack: () => void }) {
       {removing && (
         <Confirm
           title="Удалить тренировку?" danger yes="Удалить"
-          text={`Тренировка ${removing.workoutId} за ${formatDate(removing.date)} исчезнет из журнала и рекордов. Вернуть её нельзя.`}
+          text={`«${removing.name}» за ${formatDate(removing.date)} исчезнет из журнала и рекордов. Вернуть её нельзя.`}
           onYes={() => {
             update((d) => ({ ...d, workouts: d.workouts.filter((w) => w.id !== removing.id) }))
             setRemoving(null)

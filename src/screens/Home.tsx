@@ -3,16 +3,15 @@ import { AdviceBanner } from '../components/AdviceBanner'
 import { addWater } from '../components/Sheets'
 import { Card, Gauge, Icon, Section, Stat } from '../components/ui'
 import { addDays, formatDate, weekday, weekStart } from '../lib/date'
-import { num, plural, range, signed, weightLabel } from '../lib/format'
+import { num, plural, signed } from '../lib/format'
 import { ACTIVITIES, activityKcal, dayActivity, formatMinutes, sleepMinutes, sleepScore, workoutKcal } from '../lib/health'
 import { useToday } from '../lib/hooks'
-import { activeStreak, latestWeight, nextTrainingDay, stepsStreak, weekSummary } from '../lib/stats'
-import { adviceFor, currentVariant, nextWorkoutId, recordDetail, recordText } from '../lib/training'
+import { plansInOrder } from '../lib/plans'
+import { activeStreak, latestWeight, stepsStreak, weekSummary } from '../lib/stats'
+import { adviceFor, recordDetail, recordText } from '../lib/training'
 import { useNav } from '../nav'
 import { useStore } from '../store'
-import type { Block, EmomTask } from '../types'
-
-export const taskText = (t: EmomTask) => `${t.reps} ${t.name}`
+import { CreatePlan, usePlanNote } from './Workouts'
 
 export function HomeScreen() {
   const { data } = useStore()
@@ -31,7 +30,7 @@ export function HomeScreen() {
   return (
     <>
       <header className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold tracking-tighter">NEON GYM</h1>
+        <h1 className="text-2xl font-extrabold tracking-tighter">Hercules</h1>
         <div className="float flex items-center rounded-full p-1">
           <span className="flex h-10 items-center gap-1 rounded-full bg-sage px-3 font-semibold" aria-label={`Активных дней подряд: ${days}`}><Icon name="flame" size={19} />{days}</span>
           <button type="button" className="grid size-12 place-items-center" onClick={() => openPage('journal')} aria-label="Журнал"><Icon name="calendar" /></button>
@@ -56,7 +55,7 @@ export function HomeScreen() {
           </div>
         )}
 
-        <ProgramCard date={date} today={today} />
+        <PlansCard date={date} today={today} />
 
         {shift <= 0 && (
           <>
@@ -99,7 +98,7 @@ const WeekStrip = ({ date, today }: { date: string; today: string }) => {
         return (
           <li key={d} className={`flex flex-col items-center gap-1.5 text-sm ${d === today ? 'font-bold' : 'text-dim'}`}>
             {t}
-            <span className={`grid size-7 place-items-center rounded-full ${done ? 'bg-green text-white' : planned ? 'border-2 border-[#7c7e6b]' : 'border border-line'} ${d === today && !done ? 'bg-mist' : ''}`}>
+            <span className={`grid size-7 place-items-center rounded-full ${done ? 'bg-green text-on' : planned ? 'border-2 border-edge-strong' : 'border border-line'} ${d === today && !done ? 'bg-mist' : ''}`}>
               {done && <Icon name="check" size={16} />}
               <span className="sr-only">{done ? 'тренировка сделана' : planned ? 'тренировка по плану' : 'без тренировки'}</span>
             </span>
@@ -110,80 +109,56 @@ const WeekStrip = ({ date, today }: { date: string; today: string }) => {
   )
 }
 
-const ProgramCard = ({ date, today }: { date: string; today: string }) => {
+const PlansCard = ({ date, today }: { date: string; today: string }) => {
   const { data } = useStore()
-  const { startWorkout, resumeWorkout, openPage } = useNav()
-  const [open, setOpen] = useState(false)
-  const next = nextWorkoutId(data.workouts)
-  const blocks = data.program[next]
+  const { startWorkout, resumeWorkout, openPage, goTo } = useNav()
+  const note = usePlanNote()
+  const [creating, setCreating] = useState(false)
   const done = data.workouts.filter((w) => w.date === date)
   const trainingDay = data.settings.trainingDays.includes(weekday(date))
   const isToday = date === today
-  const upcoming = nextTrainingDay(data.settings.trainingDays, today)
-  const count = blocks.reduce((n, b) => n + (b.kind === 'circuit' ? b.exercises.length : 1), 0)
-  const advised = blocks.flatMap((b) => (b.kind === 'circuit' ? b.exercises.filter((e) => adviceFor(data.workouts, e, b.restSec)).map((e) => ({ b, e })) : []))
-
+  const plans = plansInOrder(data.plans, data.workouts)
+  const first = plans[0]
+  const advised = isToday && !data.active && first
+    ? first.blocks.flatMap((b) => (b.kind === 'circuit' ? b.exercises.filter((e) => adviceFor(data.workouts, e, b.restSec)).map((e) => ({ b, e })) : []))
+    : []
   const title = data.active && isToday
-    ? `Тренировка ${data.active.workoutId} на паузе`
-    : done.length ? `Тренировка ${done.map((w) => w.workoutId).join(' и ')} сделана`
-    : date < today ? (trainingDay ? 'Тренировки не было' : 'День ходьбы')
-    : trainingDay ? `Тренировка ${next}` : 'День ходьбы'
+    ? `«${data.active.name}» на паузе`
+    : done.length ? `Готово: ${done.map((w) => w.name).join(', ')}`
+    : date < today ? (trainingDay ? 'Тренировки не было' : 'День отдыха')
+    : trainingDay ? 'По плану тренировка' : 'День отдыха'
 
   return (
-    <Section title="Тренировка" aside={<button type="button" className="btn btn-quiet -my-2 px-3 text-sm text-dim" onClick={() => openPage('program')}>Программа <Icon name="right" size={16} /></button>}>
+    <Section title="Тренировка" aside={<button type="button" className="btn btn-quiet -my-2 px-3 text-sm text-dim" onClick={() => goTo('workouts')}>Все <Icon name="right" size={16} /></button>}>
       <div className="card p-4">
         <h3 className="text-xl font-bold tracking-tight">{title}</h3>
-        {data.active && isToday ? (
-          <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={resumeWorkout}><Icon name="play" size={20} /> Продолжить</button>
-        ) : (
-          date >= today && (
-            <>
-              <p className="mt-1 text-dim">
-                {!trainingDay || done.length
-                  ? `Дальше тренировка ${next}${upcoming && isToday ? `, ${formatDate(upcoming, { weekday: 'long', day: 'numeric', month: 'long' })}` : ''}.`
-                  : `${count} ${plural(count, ['упражнение', 'упражнения', 'упражнений'])}, около 40 минут.`}
-              </p>
-              <button type="button" className="btn btn-quiet -ml-3 px-3 text-dim" aria-expanded={open} onClick={() => setOpen(!open)}>
-                {open ? 'Скрыть упражнения' : 'Показать упражнения'} <Icon name={open ? 'up' : 'down'} size={18} />
-              </button>
-              {open && <Plan blocks={blocks} />}
-              {isToday && (
-                <button type="button" className={`btn mt-2 w-full ${trainingDay && !done.length ? 'btn-main h-14 text-lg' : ''}`} onClick={() => startWorkout(next)}>
-                  {trainingDay && !done.length ? 'Начать' : 'Тренироваться всё равно'}
+        {data.active && isToday && <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={resumeWorkout}><Icon name="play" size={20} /> Продолжить</button>}
+        {date >= today && !(data.active && isToday) && plans.length > 0 && (
+          <ul className="mt-2 divide-y divide-line">
+            {plans.slice(0, 3).map((p) => (
+              <li key={p.id} className="flex items-center gap-3 py-2">
+                <button type="button" className="min-h-12 min-w-0 flex-1 text-left" onClick={() => openPage({ plan: p.id })}>
+                  <span className="block leading-snug font-semibold">{p.name}</span>
+                  <span className="block text-sm text-dim">{note(p)}</span>
                 </button>
-              )}
-            </>
-          )
+                {isToday && <button type="button" className="btn btn-icon btn-main" aria-label={`Начать: ${p.name}`} onClick={() => startWorkout(p.id)}><Icon name="play" size={18} /></button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {isToday && !data.active && !plans.length && (
+          <>
+            <p className="mt-1 text-dim">Собери свою тренировку: название, упражнения из базы, подходы и вес.</p>
+            <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Создать тренировку</button>
+          </>
         )}
         <div className="mt-4 border-t border-line pt-4"><WeekStrip date={date} today={today} /></div>
       </div>
-      {isToday && !data.active && advised.map(({ b, e }) => b.kind === 'circuit' && <AdviceBanner key={e.id} ex={e} blockId={b.id} blockRest={b.restSec} showName />)}
+      {advised.map(({ b, e }) => <AdviceBanner key={e.id} ex={e} blockId={b.id} blockRest={b.restSec} showName />)}
+      {creating && <CreatePlan onClose={() => setCreating(false)} />}
     </Section>
   )
 }
-
-const Plan = ({ blocks }: { blocks: Block[] }) => (
-  <div className="mb-3 space-y-3">
-    {blocks.map((b) => (
-      <div key={b.id}>
-        <div className="text-sm text-dim">{b.name} · {b.kind === 'circuit' ? `${b.rounds} ${plural(b.rounds, ['круг', 'круга', 'кругов'])}` : `${b.minutes} мин`}</div>
-        <ul className="mt-1 space-y-1">
-          {b.kind === 'circuit'
-            ? b.exercises.map((e) => {
-                const v = currentVariant(e)
-                return (
-                  <li key={e.id} className="flex justify-between gap-3">
-                    <span>{v.name}</span>
-                    <span className="shrink-0 text-sm text-dim">{range(v.min, v.max)}{v.type === 'time' ? ' с' : ''} · {weightLabel(v.weight)}</span>
-                  </li>
-                )
-              })
-            : [...b.odd, ...b.even].map((t) => <li key={t.id}>{taskText(t)}</li>)}
-        </ul>
-      </div>
-    ))}
-  </div>
-)
 
 const ActivityList = ({ date }: { date: string }) => {
   const { data, update } = useStore()
@@ -194,7 +169,7 @@ const ActivityList = ({ date }: { date: string }) => {
     <ul className="mt-4 divide-y divide-line border-y border-line">
       {workouts.map((w) => (
         <li key={w.id} className="flex min-h-12 items-center gap-3">
-          <Icon name="dumbbell" /><span className="flex-1">Тренировка {w.workoutId}</span>
+          <Icon name="dumbbell" /><span className="flex-1">{w.name}</span>
           <span className="text-sm text-dim">{Math.round(w.durationSec / 60)} мин · {workoutKcal(w.durationSec, kg)} ккал</span>
         </li>
       ))}

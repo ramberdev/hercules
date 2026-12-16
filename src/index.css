@@ -31,11 +31,54 @@
   --color-teal: #1f86ad;
   --color-brown: #9f5a12;
   --color-danger: #b93422;
+  /* текст и значки на сплошной заливке: чёрной, зелёной, красной */
+  --color-on: #ffffff;
+  --color-edge: #c9c9c0;
+  --color-edge-strong: #8d8e82;
+  --color-leaf-line: #b9dcb8;
+  --color-walk: #cfe6ce;
+  --color-heat: #a9cfa9;
+  --color-olive: #6f715f;
+  --color-fig: #b9baae;
+  --color-rust: #a8432a;
+  --color-blush: #fbe9e2;
+  --color-sea: #1a6f90;
+  --color-float: rgb(250 250 248 / 0.86);
+  --color-float-line: rgb(255 255 255 / 0.9);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #131412;
+  --color-card: #1e1f1c;
+  --color-ink: #f2f2ec;
+  --color-dim: #a8a99d;
+  --color-line: #32332e;
+  --color-sage: #4b4d42;
+  --color-mist: #2d2e2a;
+  --color-green: #6cc47a;
+  --color-leaf: #1c3220;
+  --color-clay: #d9653f;
+  --color-teal: #3d94bd;
+  --color-brown: #a8752a;
+  --color-danger: #f08a78;
+  --color-on: #131412;
+  --color-edge: #484a41;
+  --color-edge-strong: #7d7f72;
+  --color-leaf-line: #35583a;
+  --color-walk: #28472d;
+  --color-heat: #2f6238;
+  --color-olive: #a9ab93;
+  --color-fig: #5a5c50;
+  --color-rust: #f0906f;
+  --color-blush: #3d2219;
+  --color-sea: #74bfe0;
+  --color-float: rgb(38 39 35 / 0.88);
+  --color-float-line: rgb(255 255 255 / 0.08);
 }
 
 @layer base {
   html {
-    color-scheme: light;
     background: var(--color-bg);
     -webkit-tap-highlight-color: transparent;
   }
@@ -78,24 +121,36 @@
   }
   .btn:active { transform: scale(0.96); }
   .btn:disabled { opacity: 0.4; pointer-events: none; }
-  .btn-main { border-color: var(--color-ink); background: var(--color-ink); color: #fff; }
+  .btn-main { border-color: var(--color-ink); background: var(--color-ink); color: var(--color-on); }
   .btn-on { border-color: var(--color-sage); background: var(--color-sage); }
   .btn-quiet { border-color: transparent; background: transparent; }
-  .btn-danger { border-color: rgb(185 52 34 / 0.35); color: var(--color-danger); }
+  .btn-solid:disabled { opacity: 1; background: var(--color-sage); border-color: var(--color-sage); color: var(--color-dim); }
+  .btn-danger { border-color: color-mix(in srgb, var(--color-danger) 35%, transparent); color: var(--color-danger); }
   .btn-icon { padding: 0; width: 3rem; flex-shrink: 0; box-shadow: 0 2px 10px rgb(60 61 50 / 0.07); }
   .field {
     min-height: 3rem;
     width: 100%;
     min-width: 0;
     padding: 0.5rem 0.9rem;
-    border: 1px solid #8d8e82;
+    border: 1px solid var(--color-edge-strong);
     border-radius: 1rem;
     background: var(--color-card);
     color: var(--color-ink);
     font-size: 1rem;
   }
-  .chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.7rem; border-radius: 99px; background: var(--color-mist); color: #4b4c43; font-size: 0.875rem; font-weight: 500; }
-  .float { border: 1px solid rgb(255 255 255 / 0.9); background: rgb(250 250 248 / 0.86); box-shadow: 0 6px 26px rgb(60 61 50 / 0.16); backdrop-filter: blur(16px); }
+  .chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.7rem; border-radius: 99px; background: var(--color-mist); color: var(--color-ink); font-size: 0.875rem; font-weight: 500; }
+  .float { border: 1px solid var(--color-float-line); background: var(--color-float); box-shadow: 0 6px 26px rgb(60 61 50 / 0.16); backdrop-filter: blur(16px); }
+  select.field {
+    appearance: none;
+    padding-right: 2.75rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2385876f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 1rem center;
+    background-size: 18px;
+  }
+  .no-bar, .wheel { scrollbar-width: none; }
+  .no-bar::-webkit-scrollbar, .wheel::-webkit-scrollbar { display: none; }
+  .wheel { mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); }
   .card-in { animation: card-in 0.25s ease-out; }
   .ring-pulse { animation: ring-pulse 1s ease-in-out infinite; }
   .flash { animation: flash 0.9s ease-out forwards; }

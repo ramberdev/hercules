@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Card, Confirm, Field, Icon, NumberInput, PageHeader } from '../components/ui'
+import { Card, Confirm, Field, Icon, NumberInput, PageHeader, Segmented } from '../components/ui'
 import { toKey } from '../lib/date'
 import { signal } from '../lib/feedback'
 import { plural } from '../lib/format'
@@ -7,7 +7,6 @@ import { defaultData, parseData, type PhotoFile } from '../lib/storage'
 import { useStore } from '../store'
 import type { AppData, Settings } from '../types'
 import { listPhotos, replacePhotos } from '../lib/photos'
-import { useNav } from '../nav'
 
 const DAYS: [number, string, string][] = [
   [1, 'Пн', 'Понедельник'], [2, 'Вт', 'Вторник'], [3, 'Ср', 'Среда'], [4, 'Чт', 'Четверг'], [5, 'Пт', 'Пятница'], [6, 'Сб', 'Суббота'], [0, 'Вс', 'Воскресенье'],
@@ -16,14 +15,13 @@ const DAYS: [number, string, string][] = [
 const Toggle = ({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) => (
   <button type="button" role="switch" aria-checked={on} className="flex min-h-12 w-full items-center justify-between" onClick={() => onChange(!on)}>
     <span>{label}</span>
-    <span className={`relative h-7 w-12 rounded-full border transition-colors ${on ? 'border-green bg-green' : 'border-[#8d8e82] bg-mist'}`}>
-      <span className={`absolute top-1 size-[18px] rounded-full transition-all ${on ? 'left-[25px] bg-white' : 'left-1 bg-dim'}`} />
+    <span className={`relative h-7 w-12 rounded-full border transition-colors ${on ? 'border-green bg-green' : 'border-edge-strong bg-mist'}`}>
+      <span className={`absolute top-1 size-[18px] rounded-full transition-all ${on ? 'left-[25px] bg-on' : 'left-1 bg-dim'}`} />
     </span>
   </button>
 )
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { openPage } = useNav()
   const { data, update, notify } = useStore()
   const [imported, setImported] = useState<{ data: AppData; photos: PhotoFile[] } | null>(null)
   const [resetStep, setResetStep] = useState(0)
@@ -36,7 +34,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ ...data, photos })], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `neon-gym-${toKey(new Date())}.json`
+    a.download = `hercules-${toKey(new Date())}.json`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
     notify('Файл с данными сохранён')
@@ -52,9 +50,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     <>
       <PageHeader title="Настройки" onBack={onBack} />
 
-      <Card title="Программа">
-        <p className="mb-3 text-dim">Упражнения, веса, повторы, отдых и круги в тренировках A и B.</p>
-        <button type="button" className="btn btn-on w-full" onClick={() => openPage('program')}>Изменить программу</button>
+      <Card title="Тема">
+        <Segmented label="Тема" value={s.theme} options={[['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']]} onChange={(theme) => set({ theme })} />
       </Card>
 
       <Card title="Дни тренировок">
@@ -114,7 +111,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       )}
       {resetStep === 1 && (
         <Confirm title="Сбросить все данные?" danger yes="Да, сбросить"
-          text="Удалятся тренировки, вес, замеры, фото, сон, шаги, рекорды и правки программы. Сначала можно сделать экспорт."
+          text="Удалятся тренировки, вес, замеры, фото, сон, шаги, рекорды, свои тренировки и упражнения. Сначала можно сделать экспорт."
           onYes={() => setResetStep(2)} onClose={() => setResetStep(0)} />
       )}
       {resetStep === 2 && (

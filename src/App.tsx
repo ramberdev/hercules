@@ -1,23 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Toasts } from './components/Celebration'
 import { Sheet } from './components/Sheets'
 import { Icon, type IconName } from './components/ui'
 import { useToday } from './lib/hooks'
+import { applyTheme } from './lib/theme'
 import { hasContent, resume, startSession } from './lib/session'
-import { nextWorkoutId } from './lib/training'
 import { NavContext, type Nav, type Page, type SheetKind, type Tab } from './nav'
 import { BodyScreen } from './screens/Body'
 import { HomeScreen } from './screens/Home'
 import { JournalScreen } from './screens/Journal'
-import { ProgramEditor } from './screens/ProgramEditor'
+import { PlanEditor } from './screens/PlanEditor'
 import { SettingsScreen } from './screens/Settings'
 import { StatsScreen } from './screens/Stats'
 import { Summary } from './screens/Summary'
 import { Workout } from './screens/Workout'
+import { PlanScreen, WorkoutsScreen } from './screens/Workouts'
 import { useStore } from './store'
 
-const TABS: [Tab, string, IconName][] = [['home', 'Главная', 'home'], ['stats', 'Статистика', 'stats'], ['body', 'Тело', 'body']]
+const TABS: [Tab, string, IconName][] = [['home', 'Главная', 'home'], ['workouts', 'Тренировки', 'dumbbell'], ['stats', 'Статистика', 'stats'], ['body', 'Тело', 'body']]
 const MENU: [SheetKind | 'workout', string, IconName][] = [
   ['activity', 'Активность', 'flame'], ['measure', 'Вес и замеры', 'ruler'], ['workout', 'Тренировка', 'dumbbell'], ['sleep', 'Сон', 'moon'], ['steps', 'Шаги', 'steps'], ['water', 'Вода', 'drop'],
 ]
@@ -34,33 +35,37 @@ export function App() {
   const [summaryId, setSummaryId] = useState<string | null>(null)
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW()
 
+  const go = (t: Tab) => {
+    setTab(t)
+    setPages([])
+    window.scrollTo(0, 0)
+  }
+  useEffect(() => applyTheme(data.settings.theme), [data.settings.theme])
+
   const nav = useMemo<Nav>(() => ({
+    goTo: go,
     openSheet: (kind, date) => setSheet({ kind, date: date ?? today }),
     openPage: (page) => {
       setPages((p) => [...p, page])
       window.scrollTo(0, 0)
     },
     startWorkout: (id) => {
-      if (!hasContent(data.program[id])) {
-        notify(`В тренировке ${id} нет упражнений`, 'error', 'Добавь их в программе')
+      const plan = data.plans.find((p) => p.id === id)
+      if (!plan || !hasContent(plan.blocks)) {
+        notify('В тренировке нет упражнений', 'error', 'Добавь их в редакторе')
         return
       }
-      update((d) => ({ ...d, active: startSession(d.program, id, d.workouts, Date.now(), crypto.randomUUID()) }))
+      update((d) => ({ ...d, active: startSession(plan, d.workouts, Date.now(), crypto.randomUUID()) }))
       setTraining(true)
     },
     resumeWorkout: () => {
       update((d) => (d.active ? { ...d, active: resume(d.active, Date.now()) } : d))
       setTraining(true)
     },
-  }), [data.program, notify, today, update])
+  }), [data.plans, notify, today, update])
 
   const back = () => {
     setPages((p) => p.slice(0, -1))
-    window.scrollTo(0, 0)
-  }
-  const go = (t: Tab) => {
-    setTab(t)
-    setPages([])
     window.scrollTo(0, 0)
   }
 
@@ -80,7 +85,9 @@ export function App() {
           )}
           {page === 'journal' ? <JournalScreen onBack={back} />
             : page === 'settings' ? <SettingsScreen onBack={back} />
-            : page === 'program' ? <ProgramEditor onBack={back} />
+            : page && 'plan' in page ? <PlanScreen key={page.plan} id={page.plan} onBack={back} />
+            : page ? <PlanEditor key={page.edit} id={page.edit} onBack={back} />
+            : tab === 'workouts' ? <WorkoutsScreen />
             : tab === 'home' ? <HomeScreen />
             : tab === 'stats' ? <StatsScreen />
             : <BodyScreen />}
@@ -91,7 +98,7 @@ export function App() {
               <button type="button" className="float pointer-events-auto grid size-14 place-items-center rounded-full" onClick={() => setMenu(true)} aria-label="Добавить запись"><Icon name="plus" size={26} /></button>
             </div>
           )}
-          <nav aria-label="Разделы" className="float pointer-events-auto grid grid-cols-3 rounded-full p-1">
+          <nav aria-label="Разделы" className="float pointer-events-auto grid grid-cols-4 rounded-full p-1">
             {TABS.map(([id, label, icon]) => {
               const on = tab === id && !page
               return (
@@ -113,7 +120,7 @@ export function App() {
                 onClick={() => {
                   if (kind !== 'workout') nav.openSheet(kind)
                   else if (data.active) nav.resumeWorkout()
-                  else nav.startWorkout(nextWorkoutId(data.workouts))
+                  else go('workouts')
                 }}
               >
                 {label}<span className="float grid size-14 place-items-center rounded-full"><Icon name={icon} size={24} /></span>

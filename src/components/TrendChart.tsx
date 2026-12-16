@@ -3,9 +3,9 @@ import { formatDate } from '../lib/date'
 import { num } from '../lib/format'
 import type { WeightPoint } from '../lib/stats'
 
-const DOT = '#cf5a38'
-const AVG = '#1f86ad'
-const GOAL = '#2b8339'
+const DOT = 'var(--color-clay)'
+const AVG = 'var(--color-teal)'
+const GOAL = 'var(--color-green)'
 const dayLabel = (day: number) =>
   new Date(day * 86_400_000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
@@ -39,15 +39,15 @@ export default function TrendChart({ points, goal, unit, average }: { points: We
       <div className="h-56" role="img" aria-label={`График: от ${num(points[0].kg)} до ${num(points.at(-1)!.kg)} ${unit}`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={points} margin={{ top: 12, right: 10, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid stroke="#ecece7" vertical={false} />
+            <CartesianGrid stroke="var(--color-line)" vertical={false} />
             <XAxis
               dataKey="day" type="number" domain={first === last ? [first - 3, last + 3] : [first, last]} tickFormatter={dayLabel}
-              allowDecimals={false} tickCount={4} minTickGap={28} stroke="#d5d5cd" tick={{ fill: '#62635a', fontSize: 12 }} tickLine={false}
+              allowDecimals={false} tickCount={4} minTickGap={28} stroke="var(--color-edge)" tick={{ fill: 'var(--color-dim)', fontSize: 12 }} tickLine={false}
             />
-            <YAxis domain={[ticks[0], ticks[4]]} width={34} ticks={ticks} interval={0} axisLine={false} tickLine={false} tick={{ fill: '#62635a', fontSize: 12 }} />
-            <Tooltip content={tip} cursor={{ stroke: '#62635a', strokeDasharray: '3 3' }} />
-            {goal !== undefined && <ReferenceLine y={goal} stroke={GOAL} strokeDasharray="6 5" label={{ value: `Цель ${num(goal)}`, position: 'insideBottomLeft', fill: '#111922', fontSize: 12 }} />}
-            <Line dataKey="kg" stroke={DOT} strokeWidth={average ? 1.5 : 2} isAnimationActive={false} dot={{ r: points.length > 60 ? 2 : 4, fill: DOT, stroke: '#fff', strokeWidth: 1.5 }} activeDot={{ r: 6 }} />
+            <YAxis domain={[ticks[0], ticks[4]]} width={34} ticks={ticks} interval={0} axisLine={false} tickLine={false} tick={{ fill: 'var(--color-dim)', fontSize: 12 }} />
+            <Tooltip content={tip} cursor={{ stroke: 'var(--color-dim)', strokeDasharray: '3 3' }} />
+            {goal !== undefined && <ReferenceLine y={goal} stroke={GOAL} strokeDasharray="6 5" label={{ value: `Цель ${num(goal)}`, position: 'insideBottomLeft', fill: 'var(--color-ink)', fontSize: 12 }} />}
+            <Line dataKey="kg" stroke={DOT} strokeWidth={average ? 1.5 : 2} isAnimationActive={false} dot={{ r: points.length > 60 ? 2 : 4, fill: DOT, stroke: 'var(--color-card)', strokeWidth: 1.5 }} activeDot={{ r: 6 }} />
             {average && <Line dataKey="avg" stroke={AVG} strokeWidth={2.5} dot={false} isAnimationActive={false} />}
           </LineChart>
         </ResponsiveContainer>

@@ -22,7 +22,7 @@ const mirror = 'translate(120 0) scale(-1 1)'
 
 export const Figure = ({ muscle, className, view = '0 0 120 252' }: { muscle?: Muscle; className?: string; view?: string }) => (
   <svg viewBox={view} className={className} aria-hidden="true">
-    <g fill="#b9baae">
+    <g fill="var(--color-fig)">
       <circle cx="60" cy="20" r="14" />
       <path d="M53 30h14v16H53z" />
       {HALF.map((d) => <path key={d} d={d} />)}

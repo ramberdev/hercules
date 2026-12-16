@@ -1,14 +1,15 @@
 import { createContext, use } from 'react'
-import type { WorkoutId } from './types'
 
-export type Tab = 'home' | 'stats' | 'body'
-export type Page = 'journal' | 'settings' | 'program'
+export type Tab = 'home' | 'workouts' | 'stats' | 'body'
+/** plan — страница тренировки, edit — её редактор */
+export type Page = 'journal' | 'settings' | { plan: string } | { edit: string }
 export type SheetKind = 'steps' | 'sleep' | 'activity' | 'water' | 'measure'
 
 export interface Nav {
   openSheet: (kind: SheetKind, date?: string) => void
   openPage: (page: Page) => void
-  startWorkout: (id: WorkoutId) => void
+  goTo: (tab: Tab) => void
+  startWorkout: (planId: string) => void
   resumeWorkout: () => void
 }
 

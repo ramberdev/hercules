@@ -1,10 +1,11 @@
 import { formatClock } from '../lib/date'
 import { num, unit, weightLabel } from '../lib/format'
-import { MUSCLE_LABEL, RIR_LABEL, workoutVolume } from '../lib/training'
+import { MUSCLE_LABEL } from '../lib/library'
+import { RIR_LABEL, workoutVolume } from '../lib/training'
 import type { CompletedWorkout, Rir } from '../types'
 import { Stat } from './ui'
 
-const RIR_TONE: Record<Rir, string> = { easy: 'text-green', ok: 'text-[#1a6f90]', fail: 'text-[#a8432a]' }
+const RIR_TONE: Record<Rir, string> = { easy: 'text-green', ok: 'text-sea', fail: 'text-rust' }
 
 export const VolumeStats = ({ workout: w }: { workout: CompletedWorkout }) => {
   const vol = workoutVolume(w)

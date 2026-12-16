@@ -7,13 +7,14 @@ import { num, plural, unit, weightLabel } from '../lib/format'
 import { formatMinutes, insights, periodStats, sleepBank, sleepScore, sleepVerdict, type Insight } from '../lib/health'
 import { useToday } from '../lib/hooks'
 import { activeStreak, heatmap, type HeatCell } from '../lib/stats'
-import { MUSCLE_IDS, MUSCLE_LABEL, personalRecords } from '../lib/training'
+import { MUSCLE_IDS, MUSCLE_LABEL } from '../lib/library'
+import { personalRecords } from '../lib/training'
 import { useNav } from '../nav'
 import { useStore } from '../store'
 
-const CLAY = '#cf5a38'
-const TEAL = '#1f86ad'
-const BROWN = '#9f5a12'
+const CLAY = 'var(--color-clay)'
+const TEAL = 'var(--color-teal)'
+const BROWN = 'var(--color-brown)'
 type Range = '7' | '30' | '90'
 const short = { day: 'numeric', month: 'short' } as const
 
@@ -95,7 +96,7 @@ const group = (dates: string[], values: Record<string, number>): BarItem[] => {
 }
 
 const TONE: Record<Insight['tone'], [IconName, string]> = {
-  good: ['check', 'bg-leaf text-green'], warn: ['flame', 'bg-[#fbe9e2] text-[#a8432a]'], info: ['stats', 'bg-mist text-ink'],
+  good: ['check', 'bg-leaf text-green'], warn: ['flame', 'bg-blush text-rust'], info: ['stats', 'bg-mist text-ink'],
 }
 
 const InsightsCard = ({ list }: { list: Insight[] }) => (
@@ -168,7 +169,7 @@ const SleepCard = ({ today }: { today: string }) => {
   )
 }
 
-const HEAT = ['#ecece7', '#a9cfa9', '#2b8339']
+const HEAT = ['var(--color-mist)', 'var(--color-heat)', 'var(--color-green)']
 const heatText = (c: HeatCell) =>
   `${formatDate(c.date)}: ${[c.workouts ? 'тренировка' : '', c.steps ? `${num(c.steps)} шагов` : ''].filter(Boolean).join(', ') || 'нет активности'}`
 

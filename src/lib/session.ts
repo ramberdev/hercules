@@ -1,6 +1,6 @@
 import type {
-  ActiveSession, Block, CircuitBlock, CompletedWorkout, EmomState, Exercise, LoggedExercise, MinuteResult, Program, Rir,
-  SessionRow, SetKind, WorkoutId,
+  ActiveSession, Block, CircuitBlock, CompletedWorkout, EmomState, Exercise, LoggedExercise, MinuteResult, Plan, Rir,
+  SessionRow, SetKind,
 } from '../types'
 import { toKey } from './date'
 import { currentVariant, suggestSet } from './training'
@@ -27,14 +27,14 @@ export const buildRows = (ex: Exercise, rounds: number, workouts: CompletedWorko
   }))
 
 export const startSession = (
-  program: Program, workoutId: WorkoutId, workouts: CompletedWorkout[], now: number, id: string,
+  plan: Pick<Plan, 'id' | 'name' | 'blocks'>, workouts: CompletedWorkout[], now: number, id: string,
 ): ActiveSession => {
-  const blocks = structuredClone(program[workoutId].filter((b) => !isEmpty(b)))
+  const blocks = structuredClone(plan.blocks.filter((b) => !isEmpty(b)))
   const rows: ActiveSession['rows'] = {}
   for (const b of blocks)
     if (b.kind === 'circuit') for (const e of b.exercises) rows[e.id] = buildRows(e, b.rounds, workouts)
   return {
-    id, workoutId, startedAt: now, pausedAt: null, pausedTotal: 0, lastSeen: now, blocks, rows,
+    id, workoutId: plan.id, name: plan.name, startedAt: now, pausedAt: null, pausedTotal: 0, lastSeen: now, blocks, rows,
     rest: null, stopwatch: null, emoms: {},
   }
 }
@@ -57,6 +57,17 @@ const setRows = (s: ActiveSession, exerciseId: string, fn: (rows: SessionRow[]) 
 
 export const patchRow = (s: ActiveSession, exerciseId: string, rowId: number, patch: Partial<SessionRow>): ActiveSession =>
   setRows(s, exerciseId, (rows) => rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)))
+
+/** Результат выбора на барабане. Новый вес переходит и на следующие невыполненные подходы с тем же прежним весом. */
+export const setRow = (s: ActiveSession, exerciseId: string, rowId: number, weight: number, value: number): ActiveSession =>
+  setRows(s, exerciseId, (rows) => {
+    const at = rows.findIndex((r) => r.id === rowId)
+    const old = rows[at]
+    return rows.map((r, i) =>
+      i === at ? { ...r, weight, value }
+      : i > at && !r.done && r.kind === old?.kind && r.weight === old.weight ? { ...r, weight } : r,
+    )
+  })
 
 const roundRow = (rows: SessionRow[], round: number) => rows.filter((r) => r.kind === 'work')[round]
 
@@ -193,9 +204,9 @@ export const markMinute = (s: ActiveSession, blockId: string, minute: number, re
 
 /* ── Правка упражнения на ходу и завершение ────────── */
 
-/** Меняет вариант в снимке тренировки и заново заполняет строки. Начатое упражнение не трогает. */
-export const switchSessionVariant = (
-  s: ActiveSession, exerciseId: string, variantId: string, workouts: CompletedWorkout[],
+/** Меняет упражнение в снимке тренировки и заново заполняет строки. Начатое упражнение не трогает. */
+export const changeSessionExercise = (
+  s: ActiveSession, exerciseId: string, fn: (e: Exercise) => Exercise, workouts: CompletedWorkout[],
 ): ActiveSession => {
   if (s.rows[exerciseId]?.some((r) => r.done)) return s
   let rows = s.rows
@@ -205,7 +216,7 @@ export const switchSessionVariant = (
           ...b,
           exercises: b.exercises.map((e) => {
             if (e.id !== exerciseId) return e
-            const next = { ...e, variantId }
+            const next = fn(e)
             rows = { ...rows, [e.id]: buildRows(next, b.rounds, workouts) }
             return next
           }),
@@ -230,6 +241,7 @@ export const isBlank = (s: ActiveSession) =>
 export const finishSession = (s: ActiveSession, now: number): CompletedWorkout => ({
   id: s.id,
   workoutId: s.workoutId,
+  name: s.name,
   date: toKey(new Date(s.startedAt)),
   startedAt: s.startedAt,
   finishedAt: now,
