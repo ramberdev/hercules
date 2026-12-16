@@ -36,3 +36,9 @@ export const formatClock = (sec: number): string => {
   const rest = `${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`
   return h ? `${h}:${rest}` : rest
 }
+
+/** Номер недели ISO: неделя принадлежит году, в который попал её четверг. */
+export const weekNumber = (key: string): number => {
+  const thursday = addDays(weekStart(key), 3)
+  return Math.floor((dayNumber(thursday) - dayNumber(`${thursday.slice(0, 4)}-01-01`)) / 7) + 1
+}

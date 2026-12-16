@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bars, type BarItem } from '../components/Charts'
 import { Figure } from '../components/Figure'
-import { Bar, Card, Icon, Ring, Rings, Segmented, Stat, type IconName } from '../components/ui'
+import { Bar, Card, Icon, Modal, Ring, Rings, Segmented, Stat, type IconName } from '../components/ui'
 import { addDays, formatDate } from '../lib/date'
 import { num, plural, unit, weightLabel } from '../lib/format'
 import { formatMinutes, insights, periodStats, sleepBank, sleepScore, sleepVerdict, type Insight } from '../lib/health'
@@ -25,33 +25,49 @@ export function StatsScreen() {
   const days = Number(range)
   const p = periodStats(data, today, days)
   const s = data.settings
+  const { openPage } = useNav()
+  const [reading, setReading] = useState(false)
   const rings = [
-    { color: CLAY, label: 'Шаги', value: p.avgSteps === null ? '—' : num(p.avgSteps, 0), note: 'в день', ratio: (p.avgSteps ?? 0) / s.stepsGoal },
-    { color: TEAL, label: 'Тренировки и активность', value: String(p.sessions), note: p.planned ? `при плане ${p.planned} трен.` : 'за период', ratio: p.sessions / (p.planned || 1) },
-    { color: BROWN, label: 'Сон', value: p.avgSleep === null ? '—' : formatMinutes(p.avgSleep), note: 'в среднем', ratio: (p.avgSleep ?? 0) / s.sleepGoalMin },
+    { color: CLAY, icon: 'steps' as const, label: 'Шаги', value: p.avgSteps === null ? '0' : num(p.avgSteps, 0), note: 'шагов в день', ratio: (p.avgSteps ?? 0) / s.stepsGoal },
+    { color: TEAL, icon: 'flame' as const, label: 'Активность', value: String(p.sessions), note: p.planned ? `из ${p.planned} занятий` : 'занятий', ratio: p.sessions / (p.planned || 1) },
+    { color: BROWN, icon: 'moon' as const, label: 'Сон', value: p.avgSleep === null ? '—' : formatMinutes(p.avgSleep), note: 'в среднем', ratio: (p.avgSleep ?? 0) / s.sleepGoalMin },
   ]
+  const list = insights(data, today, days)
+  const span = `${formatDate(p.from, days > 7 ? short : undefined)} — ${formatDate(p.to, days > 7 ? short : undefined)}`
 
   return (
     <>
-      <h1 className="h1 px-1 pt-2">Статистика</h1>
+      <header className="topbar">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="h1 px-1">Статистика</h1>
+          <div className="float flex rounded-full p-1">
+            <ShareButton text={[`Hercules, ${span}`, ...rings.map((r) => `${r.label}: ${r.value} ${r.note}`), `Тренировок: ${p.workouts.length}, тоннаж ${num(p.tonnage, 0)} кг`].join('\n')} />
+            <button type="button" className="grid size-12 place-items-center" onClick={() => openPage('settings')} aria-label="Настройки"><Icon name="menu" /></button>
+          </div>
+        </div>
+        <p className="float mx-auto mt-2 w-fit rounded-full px-4 py-1.5 text-sm font-medium">{span} · {formatDate(today, { weekday: 'long' })}</p>
+      </header>
       <Segmented label="Период" value={range} options={[['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней']]} onChange={setRange} />
-      <p className="text-center text-sm text-dim">{formatDate(p.from, short)} – {formatDate(p.to, short)}</p>
 
       <Card title="Кольца прогресса">
-        <div className="grid grid-cols-[1.1fr_1fr] items-center gap-4">
+        <div className="grid grid-cols-[1.25fr_1fr] items-center gap-5">
           <Rings rings={rings} label={rings.map((r) => `${r.label}: ${r.value} ${r.note}`).join('; ')} />
           <ul className="space-y-3">
             {rings.map((r) => (
               <li key={r.label}>
-                <span className="flex items-center gap-2 text-sm"><span className="size-2.5 shrink-0 rounded-full" style={{ background: r.color }} />{r.label}</span>
-                <span className="big text-xl">{r.value}</span> <span className="text-xs text-dim">{r.note}</span>
+                <span className="flex items-center gap-2 font-medium"><span className="size-2.5 shrink-0 rounded-full" style={{ background: r.color }} />{r.label}</span>
+                <span className="big text-xl">{r.value}</span> <span className="inline-block text-xs font-medium whitespace-nowrap text-dim">{r.note}</span>
               </li>
             ))}
           </ul>
         </div>
+        <button type="button" className="mt-4 -mb-3 flex min-h-14 w-full items-center justify-between gap-3 border-t border-line text-left" onClick={() => setReading(true)}>
+          <span className="font-medium">{REVIEW[range]} <span className="font-normal text-dim">• {list.length} {plural(list.length, ['вывод', 'вывода', 'выводов'])}</span></span>
+          <span className="flex items-center gap-2 font-medium">Читать <Icon name="right" size={18} /></span>
+        </button>
       </Card>
 
-      <InsightsCard list={insights(data, today, days)} />
+      <StepsCard key={range} avg={p.avgSteps} items={group(p.dates, data.steps)} from={p.from} />
 
       <Card title="Тренировки">
         <div className="grid grid-cols-3 gap-3">
@@ -61,14 +77,63 @@ export function StatsScreen() {
         </div>
         <Muscles sets={p.muscles} />
       </Card>
-
-      <Card title="Шаги" aside={p.avgSteps === null ? undefined : `в среднем ${num(p.avgSteps, 0)}`}>
-        <Bars items={group(p.dates, data.steps)} goal={s.stepsMin} color={CLAY} format={(n) => num(n, 0)} />
-      </Card>
       <SleepCard today={today} />
       <HeatCard today={today} />
       <RecordsCard />
+      {reading && <Modal title={REVIEW[range]} onClose={() => setReading(false)}><InsightsCard list={list} /></Modal>}
     </>
+  )
+}
+
+const REVIEW: Record<Range, string> = { 7: 'Разбор недели', 30: 'Разбор месяца', 90: 'Разбор 90 дней' }
+
+const ShareButton = ({ text }: { text: string }) => {
+  const { notify } = useStore()
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ text })
+      else {
+        await navigator.clipboard.writeText(text)
+        notify('Итоги скопированы')
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') notify('Не получилось поделиться', 'error')
+    }
+  }
+  return <button type="button" className="grid size-12 place-items-center" onClick={() => void share()} aria-label="Поделиться"><Icon name="share" /></button>
+}
+
+/** Совет по шагам: примерно сто шагов в минуту обычной ходьбы. */
+const stepsTip = (avg: number | null, min: number, goal: number): [string, string] => {
+  if (avg === null) return ['Пока нет записей', 'Внеси шаги за сегодня, и здесь появится среднее за период.']
+  const walk = (n: number) => `${num(n, 0)} ${plural(Math.round(n), ['шаг', 'шага', 'шагов'])} в день, это около ${Math.max(1, Math.round(n / 100))} мин ходьбы`
+  if (avg < min) return ['Чуть больше ходьбы', `До минимума не хватает ${walk(min - avg)}.`]
+  if (avg < goal) return ['Минимум есть', `До цели осталось ${walk(goal - avg)}.`]
+  return ['Цель взята', 'Среднее за период не ниже цели. Держи темп.']
+}
+
+const TIP_KEY = 'hercules-steps-tip'
+
+const StepsCard = ({ avg, items, from }: { avg: number | null; items: BarItem[]; from: string }) => {
+  const { data } = useStore()
+  const { openSheet } = useNav()
+  const { stepsMin, stepsGoal } = data.settings
+  const [title, text] = stepsTip(avg, stepsMin, stepsGoal)
+  // Прочитанный совет не возвращается, пока не начнётся новый период или не изменится сам вывод.
+  const tip = `${items.length}|${from}|${title}`
+  const [read, setRead] = useState(() => localStorage.getItem(TIP_KEY))
+  return (
+    <Card title="Шаги" aside={<button type="button" className="-my-3 flex min-h-12 items-center gap-2 text-base font-medium text-ink" onClick={() => openSheet('steps')}>Записать <Icon name="right" size={18} /></button>}>
+      <p className="mb-4"><span className="big text-3xl">{avg === null ? '0' : num(avg, 0)}</span> <span className="text-sm font-medium text-dim">/ {num(stepsGoal)} шагов в день</span></p>
+      <Bars items={items} color={CLAY} format={(n) => num(n, 0)} />
+      {read !== tip && (
+        <div className="mt-4 rounded-3xl bg-note px-5 pt-4 text-center text-note-ink">
+          <p className="font-semibold">{title}</p>
+          <p className="mt-1">{text}</p>
+          <button type="button" className="min-h-12 px-6 text-sm font-semibold" onClick={() => { localStorage.setItem(TIP_KEY, tip); setRead(tip) }}>Понятно</button>
+        </div>
+      )}
+    </Card>
   )
 }
 
@@ -100,7 +165,7 @@ const TONE: Record<Insight['tone'], [IconName, string]> = {
 }
 
 const InsightsCard = ({ list }: { list: Insight[] }) => (
-  <Card title="Выводы">
+  <Card>
     {list.length === 0 ? (
       <p className="text-dim">Появятся, когда накопятся шаги, тренировки или сон за этот период.</p>
     ) : (

@@ -27,27 +27,33 @@ export interface BarItem {
   value: number
 }
 
-/** Столбцы с линией нормы. Значение выбранного столбца показано текстом над графиком. */
-export const Bars = ({ items, goal, color, format }: { items: BarItem[]; goal: number; color: string; format: (n: number) => string }) => {
+/** Столбцы с линией среднего. Касание столбца показывает его значение под графиком. */
+export const Bars = ({ items, color, format }: { items: BarItem[]; color: string; format: (n: number) => string }) => {
   const [picked, setPicked] = useState<string | null>(null)
-  const top = Math.max(goal * 1.15, ...items.map((i) => i.value))
-  const cur = items.find((i) => i.key === picked) ?? items.at(-1)!
+  const known = items.filter((i) => i.value > 0)
+  const avg = known.length ? known.reduce((s, i) => s + i.value, 0) / known.length : 0
+  const top = Math.max(1, avg * 1.35, ...items.map((i) => i.value))
+  const cur = items.find((i) => i.key === picked)
+  const gap = items.length > 14 ? 'gap-0.5' : 'gap-2.5'
+  const round = items.length > 14 ? 'rounded' : 'rounded-xl'
   return (
     <div>
-      <p className="mb-2 text-sm text-dim" aria-live="polite">{cur.label}: <span className="font-semibold text-ink">{cur.value ? format(cur.value) : 'нет записи'}</span></p>
-      <div className="relative flex h-28 items-end gap-0.5">
-        <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-dim" style={{ bottom: `${(goal / top) * 100}%` }}>
-          <span className="absolute -top-5 right-0 bg-card/80 px-1 text-xs text-dim">{format(goal)}</span>
-        </div>
+      <div className={`relative flex h-40 items-end ${gap}`}>
         {items.map((i) => (
-          <button key={i.key} type="button" onClick={() => setPicked(i.key)} aria-label={`${i.label}: ${i.value ? format(i.value) : 'нет записи'}`} className="flex h-full min-w-0 flex-1 items-end justify-center">
-            <span className="w-full max-w-6 rounded-t" style={{ height: `${Math.max(1.5, (i.value / top) * 100)}%`, background: i.value ? color : 'var(--color-line)', opacity: i.key === cur.key ? 1 : 0.55 }} />
+          <button key={i.key} type="button" onClick={() => setPicked(i.key === picked ? null : i.key)} aria-pressed={i.key === picked} aria-label={`${i.label}: ${i.value ? format(i.value) : 'нет записи'}`} className="flex h-full min-w-0 flex-1 items-end">
+            <span className={`w-full ${i.value ? round : 'rounded'}`} style={{ height: i.value ? `max(6px, ${(i.value / top) * 100}%)` : 6, background: i.value ? color : 'var(--color-mist)', opacity: cur && cur !== i ? 0.45 : 1 }} />
           </button>
         ))}
+        {avg > 0 && (
+          <div className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-ink/70" style={{ bottom: `${(avg / top) * 100}%` }}>
+            <span className="float absolute right-0 bottom-1 rounded-full px-3 py-1.5 text-xs font-semibold">В среднем {format(avg)}</span>
+          </div>
+        )}
       </div>
-      <div className="mt-1 flex gap-0.5">
-        {items.map((i) => <span key={i.key} className="min-w-0 flex-1 text-center text-[11px] whitespace-nowrap text-dim">{i.tick}</span>)}
+      <div className={`mt-2 flex ${gap}`}>
+        {items.map((i) => <span key={i.key} className={`min-w-0 flex-1 text-center whitespace-nowrap text-dim ${items.length > 14 ? 'text-[11px]' : 'text-sm'}`}>{i.tick}</span>)}
       </div>
+      <p className="text-center text-sm" aria-live="polite">{cur && <span className="mt-2 block text-dim">{cur.label}: <span className="font-semibold text-ink">{cur.value ? format(cur.value) : 'нет записи'}</span></span>}</p>
     </div>
   )
 }

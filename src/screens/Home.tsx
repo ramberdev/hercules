@@ -11,7 +11,7 @@ import { activeStreak, latestWeight, stepsStreak, weekSummary } from '../lib/sta
 import { adviceFor, recordDetail, recordText } from '../lib/training'
 import { useNav } from '../nav'
 import { useStore } from '../store'
-import { CreatePlan, usePlanNote } from './Workouts'
+import { usePlanNote } from './Workouts'
 
 export function HomeScreen() {
   const { data } = useStore()
@@ -29,7 +29,7 @@ export function HomeScreen() {
 
   return (
     <>
-      <header className="flex items-center justify-between">
+      <header className="topbar flex items-center justify-between">
         <h1 className="text-2xl font-extrabold tracking-tighter">Hercules</h1>
         <div className="float flex items-center rounded-full p-1">
           <span className="flex h-10 items-center gap-1 rounded-full bg-sage px-3 font-semibold" aria-label={`Активных дней подряд: ${days}`}><Icon name="flame" size={19} />{days}</span>
@@ -86,20 +86,20 @@ export function HomeScreen() {
   )
 }
 
-const WeekStrip = ({ date, today }: { date: string; today: string }) => {
+export const WeekStrip = ({ date, today }: { date: string; today: string }) => {
   const { data } = useStore()
   const start = weekStart(date)
   return (
     <ol className="grid grid-cols-7">
-      {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((t, i) => {
+      {['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((t, i) => {
         const d = addDays(start, i)
         const done = data.workouts.some((w) => w.date === d)
         const planned = data.settings.trainingDays.includes(weekday(d))
         return (
           <li key={d} className={`flex flex-col items-center gap-1.5 text-sm ${d === today ? 'font-bold' : 'text-dim'}`}>
             {t}
-            <span className={`grid size-7 place-items-center rounded-full ${done ? 'bg-green text-on' : planned ? 'border-2 border-edge-strong' : 'border border-line'} ${d === today && !done ? 'bg-mist' : ''}`}>
-              {done && <Icon name="check" size={16} />}
+            <span className={`grid size-7 place-items-center rounded-full ${done ? 'bg-ink text-on' : d < today ? 'text-dim' : planned ? 'border-2 border-edge-strong' : 'border border-edge'} ${d === today && !done ? 'bg-mist' : ''}`}>
+              {done ? <Icon name="dumbbell" size={17} /> : d < today && <Icon name="moon" size={17} />}
               <span className="sr-only">{done ? 'тренировка сделана' : planned ? 'тренировка по плану' : 'без тренировки'}</span>
             </span>
           </li>
@@ -111,9 +111,8 @@ const WeekStrip = ({ date, today }: { date: string; today: string }) => {
 
 const PlansCard = ({ date, today }: { date: string; today: string }) => {
   const { data } = useStore()
-  const { startWorkout, resumeWorkout, openPage, goTo } = useNav()
+  const { startWorkout, resumeWorkout, openPage, goTo, createPlan } = useNav()
   const note = usePlanNote()
-  const [creating, setCreating] = useState(false)
   const done = data.workouts.filter((w) => w.date === date)
   const trainingDay = data.settings.trainingDays.includes(weekday(date))
   const isToday = date === today
@@ -149,13 +148,12 @@ const PlansCard = ({ date, today }: { date: string; today: string }) => {
         {isToday && !data.active && !plans.length && (
           <>
             <p className="mt-1 text-dim">Собери свою тренировку: название, упражнения из базы, подходы и вес.</p>
-            <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Создать тренировку</button>
+            <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={createPlan}><Icon name="plus" size={20} /> Создать тренировку</button>
           </>
         )}
         <div className="mt-4 border-t border-line pt-4"><WeekStrip date={date} today={today} /></div>
       </div>
       {advised.map(({ b, e }) => <AdviceBanner key={e.id} ex={e} blockId={b.id} blockRest={b.restSec} showName />)}
-      {creating && <CreatePlan onClose={() => setCreating(false)} />}
     </Section>
   )
 }

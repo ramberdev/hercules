@@ -7,7 +7,7 @@ export const applyTheme = (theme: Theme) => {
   const set = () => {
     const on = theme === 'dark' || (theme === 'auto' && dark.matches)
     document.documentElement.dataset.theme = on ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#131412' : '#f1f1ee')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#0d0d0f' : '#f1f1ee')
   }
   set()
   dark.addEventListener('change', set)

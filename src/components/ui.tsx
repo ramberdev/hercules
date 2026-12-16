@@ -6,6 +6,10 @@ const PATHS = {
   stats: 'M12 3a9 9 0 109 9h-9zM15.5 3.6A9 9 0 0120.4 8.5H15.5z',
   body: 'M12 7a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM6 10c4-1 8-1 12 0M9.5 9.5V22M14.5 9.5V22M9.5 15.5h5',
   menu: 'M4 6h16M9 12h11M4 18h16',
+  share: 'M12 15V3M8 6.5L12 3l4 3.5M8 10H5v11h14V10h-3',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  repeat: 'M17 3l3 3-3 3M20 6H8a4 4 0 00-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 004-4v-1',
+  library: 'M4 4h16v16H4zM4 12h16M8 4v8M12 4v8M15 5.5l2.5 6M8 12v8M12 12v8M16 12v8',
   calendar: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4M9 14h.01M12 14h.01M15 14h.01M9 17h.01M12 17h.01',
   flame: 'M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-2 1-3.5 2-4.5C8.5 11 9.5 12 10.5 12 12 9 10.5 6 12 3z',
   steps: 'M3 16l2-8 4 1c1 3 3 4.5 6 5l4 1c2 .5 2 2 2 4H3zM10 11l-1.5 2M13 13l-1.5 2',
@@ -59,8 +63,16 @@ export const Section = ({ title, aside, children }: { title: string; aside?: Rea
   </section>
 )
 
+/** Липкая шапка: контент под ней размывается. */
+export const TopBar = ({ title, children }: { title: string; children?: ReactNode }) => (
+  <header className="topbar flex min-h-12 items-center justify-between gap-3">
+    <h1 className="h1 px-1">{title}</h1>
+    {children}
+  </header>
+)
+
 export const PageHeader = ({ title, onBack, aside }: { title: string; onBack: () => void; aside?: ReactNode }) => (
-  <header className="grid grid-cols-[3rem_1fr_3rem] items-center">
+  <header className="topbar grid grid-cols-[3rem_1fr_3rem] items-center">
     <button type="button" className="btn btn-icon" onClick={onBack} aria-label="Назад"><Icon name="back" /></button>
     <h1 className="h2 text-center">{title}</h1>
     {aside}
@@ -102,8 +114,8 @@ export const Gauge = ({ ratio, value, label, icon, onClick }: { ratio: number; v
   )
 }
 
-/** Вложенные кольца: снаружи внутрь в порядке списка. */
-export const Rings = ({ rings, label }: { rings: { ratio: number; color: string }[]; label: string }) => (
+/** Вложенные кольца: снаружи внутрь в порядке списка. Значок стоит там, докуда дошло кольцо. */
+export const Rings = ({ rings, label }: { rings: { ratio: number; color: string; icon: IconName }[]; label: string }) => (
   <svg viewBox="0 0 200 200" className="w-full" role="img" aria-label={label}>
     <g transform="rotate(-90 100 100)" fill="none" strokeWidth="17" strokeLinecap="round">
       {rings.map(({ ratio, color }, i) => {
@@ -117,6 +129,16 @@ export const Rings = ({ rings, label }: { rings: { ratio: number; color: string 
         )
       })}
     </g>
+    {rings.map(({ ratio, color, icon }, i) => {
+      const r = 88 - i * 25
+      const a = 2 * Math.PI * unitRatio(ratio)
+      return (
+        <g key={i} transform={`translate(${100 + r * Math.sin(a)} ${100 - r * Math.cos(a)})`}>
+          <circle r="12" fill={color} stroke="var(--color-card)" strokeWidth="2" />
+          <path d={PATHS[icon]} transform="scale(.6) translate(-12 -12)" fill="none" stroke="var(--color-on)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      )
+    })}
   </svg>
 )
 
@@ -191,9 +213,9 @@ export const Field = ({ label, children }: { label: string; children: ReactNode 
 )
 
 export const Segmented = <T extends string>({ value, options, onChange, label }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
-  <div role="group" aria-label={label} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+  <div role="group" aria-label={label} className="grid rounded-full bg-mist p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
     {options.map(([v, text]) => (
-      <button key={v} type="button" aria-pressed={v === value} className={`btn px-2 ${v === value ? 'btn-on' : ''}`} onClick={() => onChange(v)}>
+      <button key={v} type="button" aria-pressed={v === value} className={`btn px-2 ${v === value ? 'btn-on' : 'btn-quiet'}`} onClick={() => onChange(v)}>
         {text}
       </button>
     ))}
@@ -219,9 +241,9 @@ export const Modal = ({ title, onClose, children }: { title: string; onClose: ()
         onClose()
       }}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="sheet-in mx-auto mt-auto mb-0 max-h-[92dvh] w-full max-w-[480px] overflow-y-auto rounded-t-[1.75rem] bg-bg p-0 text-ink"
+      className="sheet-in glass-sheet mx-auto mt-auto mb-2 max-h-[92dvh] w-[calc(100%-1rem)] max-w-[464px] overflow-y-auto rounded-[2.25rem] p-0 text-ink"
     >
-      <div className="px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+      <div className="px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <header className="mb-3 flex items-center justify-between gap-3">
           <h2 id={id} className="pl-1 text-xl font-bold tracking-tight">{title}</h2>
           <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={20} /></button>

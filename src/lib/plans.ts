@@ -1,4 +1,5 @@
-import type { Block, CircuitBlock, CompletedWorkout, CustomExercise, Exercise, Plan } from '../types'
+import type { Block, CircuitBlock, CompletedWorkout, CustomExercise, Exercise, Muscle, Plan } from '../types'
+import { MUSCLE_IDS } from './library'
 
 /** Правки тренировок: чистые функции над списком блоков. Блок с одним упражнением — обычные подходы, с несколькими — суперсет. */
 
@@ -84,6 +85,13 @@ export const syncCustom = (plans: Plan[], c: CustomExercise): Plan[] =>
 export const exercisesOf = (blocks: Block[]): Exercise[] => blocks.flatMap((b) => (b.kind === 'circuit' ? b.exercises : []))
 
 export const setsOf = (blocks: Block[]): number => blocks.reduce((n, b) => n + (b.kind === 'circuit' ? b.rounds * b.exercises.length : 0), 0)
+
+/** Запланированные подходы по мышцам, без EMOM. */
+export const plannedSets = (blocks: Block[]): Record<Muscle, number> => {
+  const out = Object.fromEntries(MUSCLE_IDS.map((m) => [m, 0])) as Record<Muscle, number>
+  for (const b of blocks) if (b.kind === 'circuit') for (const e of b.exercises) out[e.muscle] += b.rounds
+  return out
+}
 
 /** Грубая оценка: около 40 с на подход, отдых после круга, минуты EMOM. */
 export const minutesOf = (blocks: Block[]): number =>

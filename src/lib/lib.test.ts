@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CompletedWorkout, Exercise, LoggedExercise, Plan, Rir } from '../types'
-import { addDays, dayNumber, formatClock, isDateKey, toKey, weekStart } from './date'
+import { addDays, dayNumber, formatClock, isDateKey, toKey, weekNumber, weekStart } from './date'
 import { plural, signed } from './format'
 import { fixture } from './fixture'
 import { EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, NO_FILTER, TARGETS, toPlanExercise } from './library'
@@ -57,6 +57,10 @@ describe('даты', () => {
     expect(formatClock(65)).toBe('01:05')
     expect(formatClock(3661)).toBe('1:01:01')
   })
+})
+
+describe('номер недели', () => {
+  it.each([['2026-12-17', 51], ['2026-01-01', 1], ['2027-01-03', 53], ['2027-01-04', 1], ['2024-12-30', 1]])('%s: %i', (d, n) => expect(weekNumber(d)).toBe(n))
 })
 
 describe('формат', () => {
@@ -427,6 +431,11 @@ describe('база упражнений', () => {
 })
 
 describe('свои тренировки', () => {
+  it('считает подходы по мышцам', () => {
+    const sets = P.plannedSets(program.A)
+    expect(Object.values(sets).reduce((a, b) => a + b, 0)).toBe(P.setsOf(program.A))
+    expect(sets.legs).toBeGreaterThan(0)
+  })
   const ex = (id: string) => toPlanExercise(LIBRARY.find((e) => e.id === id)!, `${id}-x`)
   const blocks = () => [P.singleBlock('1', ex('squat')), P.singleBlock('2', ex('plank')), P.singleBlock('3', ex('dips'))]
   const ids = (bs: ReturnType<typeof P.moveBlock>) => bs.map((b) => (b.kind === 'circuit' ? b.exercises.map((e) => e.variantId) : []))

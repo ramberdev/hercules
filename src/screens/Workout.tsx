@@ -127,7 +127,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
   return (
     <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={s.name}>
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4">
-        <header className="sticky top-0 z-20 -mx-4 bg-bg/90 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-lg">
+        <header className="sticky top-0 z-20 -mx-4 bg-bg/80 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-xl">
           <div className="grid grid-cols-[3rem_1fr_3rem] items-center gap-3">
             <button type="button" className="btn btn-icon" onClick={() => { change(S.pause); onExit() }} aria-label="Выйти, тренировка останется на паузе"><Icon name="back" /></button>
             <div className="min-w-0 text-center">
@@ -167,7 +167,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
               ))}
             </div>
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px]">
-              <div className="float pointer-events-auto space-y-3 rounded-t-[1.75rem] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+              <div className="glass-sheet pointer-events-auto space-y-3 rounded-t-[2.25rem] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
                 {rating && <RatePanel session={s} target={rating} onRate={(r) => { change((a) => S.rateRow(a, rating.exerciseId, rating.rowId, r)); setRating(null) }} />}
                 {s.rest ? (
                   <div className="flex items-center gap-3">

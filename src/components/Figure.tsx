@@ -15,13 +15,13 @@ const MUSCLE_PATH: Record<Muscle, string> = {
   glutes: 'M38 117Q49 114 59 120L59 138Q45 142 37 133Z',
   legs: 'M38 139Q48 144 58 141L55 182Q46 190 39 178Z',
 }
-const VIEW: Record<Muscle, string> = {
+export const VIEW: Record<Muscle, string> = {
   chest: '22 32 76 76', shoulders: '22 32 76 76', arms: '8 46 104 104', core: '22 56 76 76', back: '22 32 76 76', glutes: '20 92 80 80', legs: '15 122 90 90',
 }
 const mirror = 'translate(120 0) scale(-1 1)'
 
-export const Figure = ({ muscle, className, view = '0 0 120 252' }: { muscle?: Muscle; className?: string; view?: string }) => (
-  <svg viewBox={view} className={className} aria-hidden="true">
+export const Figure = ({ muscle, className, view = '0 0 120 252', ...size }: { muscle?: Muscle; className?: string; view?: string; width?: number; height?: number }) => (
+  <svg viewBox={view} className={className} {...size} aria-hidden="true">
     <g fill="var(--color-fig)">
       <circle cx="60" cy="20" r="14" />
       <path d="M53 30h14v16H53z" />
@@ -29,7 +29,7 @@ export const Figure = ({ muscle, className, view = '0 0 120 252' }: { muscle?: M
       <g transform={mirror}>{HALF.map((d) => <path key={d} d={d} />)}</g>
     </g>
     {muscle && (
-      <g fill="var(--color-clay)">
+      <g fill="var(--color-muscle)">
         <path d={MUSCLE_PATH[muscle]} />
         <path d={MUSCLE_PATH[muscle]} transform={mirror} />
       </g>

@@ -2,15 +2,17 @@ import { useState } from 'react'
 import { AdviceBanner } from '../components/AdviceBanner'
 import { ExerciseBrowser, ExerciseInfo } from '../components/Exercises'
 import { MuscleIcon } from '../components/Figure'
-import { Confirm, Icon, Modal, PageHeader, Section, Segmented, Stat } from '../components/ui'
-import { dayNumber } from '../lib/date'
+import { MuscleWheel } from '../components/MuscleWheel'
+import { Confirm, Icon, Modal, PageHeader, Section, Stat } from '../components/ui'
+import { dayNumber, weekNumber, weekStart } from '../lib/date'
 import { plural, range, unit, weightLabel } from '../lib/format'
 import { MUSCLE_LABEL } from '../lib/library'
-import { duplicatePlan, exercisesOf, lastDone, minutesOf, newPlan, patchPlan, plansInOrder } from '../lib/plans'
+import { duplicatePlan, exercisesOf, lastDone, minutesOf, newPlan, patchPlan, plannedSets, plansInOrder, setsOf } from '../lib/plans'
 import { hasContent } from '../lib/session'
 import { adviceFor, currentVariant } from '../lib/training'
 import { useToday } from '../lib/hooks'
 import { useNav } from '../nav'
+import { WeekStrip } from './Home'
 import { useStore } from '../store'
 import type { Block, EmomTask, LibraryExercise, Plan } from '../types'
 
@@ -34,14 +36,12 @@ export const usePlanNote = () => {
   }
 }
 
-export function WorkoutsScreen() {
-  const [tab, setTab] = useState<'plans' | 'exercises'>('plans')
+export function WorkoutsScreen({ section, onBack }: { section: 'plans' | 'exercises'; onBack: () => void }) {
   const [info, setInfo] = useState<LibraryExercise | null>(null)
   return (
     <>
-      <h1 className="h1 px-1 pt-2">Тренировки</h1>
-      <Segmented label="Раздел" value={tab} options={[['plans', 'Мои тренировки'], ['exercises', 'Упражнения']]} onChange={setTab} />
-      {tab === 'plans' ? <Plans /> : <ExerciseBrowser onPick={setInfo} />}
+      <PageHeader title={section === 'plans' ? 'Тренировки' : 'Упражнения'} onBack={onBack} />
+      {section === 'plans' ? <Plans /> : <ExerciseBrowser onPick={setInfo} />}
       {info && <ExerciseInfo exercise={info} onClose={() => setInfo(null)} />}
     </>
   )
@@ -68,15 +68,40 @@ export function CreatePlan({ onClose }: { onClose: () => void }) {
   )
 }
 
-function Plans() {
+const ThisWeek = () => {
   const { data } = useStore()
   const { openPage } = useNav()
+  const today = useToday()
+  const start = weekStart(today)
+  const done = data.workouts.filter((w) => w.date >= start && w.date <= today).length
+  const planned = data.settings.trainingDays.length
+  const goal = planned >= done && planned ? `${done} из ${planned} ${plural(planned, ['тренировки', 'тренировок', 'тренировок'])}` : `${done} ${plural(done, ['тренировка', 'тренировки', 'тренировок'])}${planned ? ` при плане ${planned}` : ''}`
+  return (
+    <section className="card p-4">
+      <p className="text-sm">Текущая неделя</p>
+      <h2 className="text-xl font-bold tracking-tight">{goal}</h2>
+      <div className="mt-3 flex items-center gap-3 border-t border-line pt-3">
+        <div className="min-w-0 flex-1"><WeekStrip date={today} today={today} /></div>
+        <button type="button" className="btn glass-on shrink-0 border-0 px-3" onClick={() => openPage('journal')} aria-label={`Журнал, неделя ${weekNumber(today)}`}><Icon name="calendar" size={20} /> {weekNumber(today)}</button>
+      </div>
+    </section>
+  )
+}
+
+const Plans = () => {
+  const { data } = useStore()
+  const { openPage, createPlan, startWorkout, resumeWorkout } = useNav()
   const note = usePlanNote()
-  const [creating, setCreating] = useState(false)
   const [menu, setMenu] = useState<string | null>(null)
   const [showArchive, setShowArchive] = useState(false)
   const plans = plansInOrder(data.plans, data.workouts)
   const archive = data.plans.filter((p) => p.archived)
+  const { active } = data
+  // Идущая тренировка показывается своим снимком: её шаблон могли уже изменить или удалить.
+  const next = active ? { id: active.workoutId, name: active.name, blocks: active.blocks } : plans[0]
+  const saved = next && data.plans.find((p) => p.id === next.id)
+  const others = plans.filter((p) => p.id !== next?.id)
+  const picked = data.plans.find((p) => p.id === menu)
   const row = (p: Plan) => (
     <li key={p.id} className="card flex items-center gap-2 p-4">
       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openPage({ plan: p.id })}>
@@ -87,20 +112,43 @@ function Plans() {
       <button type="button" className="btn btn-icon" aria-label={`Действия: ${p.name}`} onClick={() => setMenu(p.id)}><Icon name="dots" /></button>
     </li>
   )
-  const picked = data.plans.find((p) => p.id === menu)
   return (
     <>
-      <button type="button" className="btn btn-main h-14 w-full text-lg" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Создать тренировку</button>
-      {plans.length > 0 ? <ul className="space-y-3">{plans.map(row)}</ul> : (
-        <div className="card p-6 text-center text-dim">Тренировок пока нет. Придумай название, выбери упражнения из базы и нажимай «Начать».</div>
+      <ThisWeek />
+      {next ? (
+        <section className="card space-y-3 p-4" aria-label={next.name}>
+          <div className="flex gap-2">
+            <button type="button" className="btn glass-on min-w-0 flex-1 justify-between border-0 bg-mist px-4" disabled={!saved} onClick={() => openPage({ plan: next.id })}>
+              <span className="truncate text-lg">{next.name}</span>
+              <span className="flex shrink-0 items-center gap-1 font-medium">Подробнее <Icon name="right" size={18} /></span>
+            </button>
+            {saved && <button type="button" className="btn btn-icon" aria-label={`Действия: ${next.name}`} onClick={() => setMenu(next.id)}><Icon name="dots" /></button>}
+          </div>
+          <div className="rounded-3xl border border-edge p-2"><MuscleWheel sets={plannedSets(next.blocks)} /></div>
+          <div className="grid grid-cols-3 gap-2">
+            <span className="pill px-1"><Icon name="timer" size={18} /> {minutesOf(next.blocks)} мин</span>
+            <span className="pill px-1" aria-label={exercisesCount(exercisesOf(next.blocks).length)}><Icon name="list" size={18} /> {exercisesOf(next.blocks).length} упр.</span>
+            <span className="pill px-1"><Icon name="repeat" size={18} /> {setsOf(next.blocks)} {plural(setsOf(next.blocks), ['сет', 'сета', 'сетов'])}</span>
+          </div>
+          {active
+            ? <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={resumeWorkout}>Продолжить тренировку</button>
+            : hasContent(next.blocks)
+              ? <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={() => startWorkout(next.id)}>Начать тренировку</button>
+              : <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={() => openPage({ edit: next.id })}>Добавить упражнения</button>}
+        </section>
+      ) : (
+        <section className="card p-6 text-center">
+          <p className="text-dim">Тренировок пока нет. Придумай название, выбери упражнения из базы и нажимай «Начать».</p>
+          <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={createPlan}><Icon name="plus" size={20} /> Создать тренировку</button>
+        </section>
       )}
+      {others.length > 0 && <Section title="Другие тренировки"><ul className="space-y-3">{others.map(row)}</ul></Section>}
       {archive.length > 0 && (
         <section>
           <button type="button" className="btn btn-quiet px-3 text-dim" aria-expanded={showArchive} onClick={() => setShowArchive(!showArchive)}>Архив · {archive.length} <Icon name={showArchive ? 'up' : 'down'} size={18} /></button>
           {showArchive && <ul className="mt-2 space-y-3">{archive.map(row)}</ul>}
         </section>
       )}
-      {creating && <CreatePlan onClose={() => setCreating(false)} />}
       {picked && <PlanMenu plan={picked} onClose={() => setMenu(null)} />}
     </>
   )

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { MiniArea } from '../components/Charts'
 import { Figure } from '../components/Figure'
-import { Bar, Card, Confirm, Icon, Modal, Section } from '../components/ui'
+import { Bar, Card, Confirm, Icon, Modal, Section, TopBar } from '../components/ui'
 import { dayNumber, formatDate } from '../lib/date'
 import { num, plural, signed } from '../lib/format'
 import { lastEntry, MEASURE_IDS, MEASURES } from '../lib/health'
@@ -40,10 +40,9 @@ export function BodyScreen() {
 
   return (
     <>
-      <header className="flex items-center justify-between pt-1">
-        <h1 className="h1 px-1">Тело</h1>
+      <TopBar title="Тело">
         <button type="button" className="btn btn-main" onClick={() => openSheet('measure')}>Записать</button>
-      </header>
+      </TopBar>
       <div className="grid grid-cols-2 gap-3">
         {tile('weight', 'Вес', 'кг', weight, data.weights, 'var(--color-clay)')}
         {tile('waist', 'Талия', 'см', waist, data.measures.waist, 'var(--color-green)')}
