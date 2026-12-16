@@ -59,6 +59,6 @@ React, TypeScript, Vite, Tailwind CSS, Recharts, vite-plugin-pwa.
 
 При смене формата данных подними `CURRENT_VERSION` в `storage.ts` и добавь шаг в `migrations`.
 
-Ключ `localStorage`, имя базы фото и адрес сайта остались от прежнего названия `neon-gym`, чтобы не потерять сохранённые записи.
+Ключ `localStorage` и имя базы фото остались от прежнего названия `neon-gym`, чтобы не потерять сохранённые записи.
 
-Каждый push в `main` запускает тесты, сборку и публикацию на GitHub Pages. Адрес `/neon-gym/` задан в `vite.config.ts`.
+Каждый push в `main` запускает тесты, сборку и публикацию на GitHub Pages. Адрес `/hercules/` задан в `vite.config.ts`.

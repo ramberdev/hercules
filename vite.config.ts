@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-const base = '/neon-gym/'
+const base = '/hercules/'
 
 export default defineConfig({
   base,
