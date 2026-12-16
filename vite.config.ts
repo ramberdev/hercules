@@ -23,8 +23,8 @@ export default defineConfig({
         scope: base,
         display: 'standalone',
         orientation: 'portrait',
-        theme_color: '#07070c',
-        background_color: '#07070c',
+        theme_color: '#f1f1ee',
+        background_color: '#f1f1ee',
         categories: ['fitness', 'health'],
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },

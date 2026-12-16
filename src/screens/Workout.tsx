@@ -1,25 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
-import { AdviceBanner, switchVariant } from '../components/AdviceBanner'
-import { Confirm, Digits, Icon, Modal, NumberInput, Ring, Segmented } from '../components/ui'
+import { AdviceBanner, setBlockRest, switchVariant } from '../components/AdviceBanner'
+import { MuscleIcon } from '../components/Figure'
+import { Bar, Confirm, Icon, Modal, NumberInput, Ring, Segmented } from '../components/ui'
 import { formatClock } from '../lib/date'
-import { plural, range, unit, weightLabel } from '../lib/format'
 import { signal, type Signal } from '../lib/feedback'
+import { plural, range, unit, weightLabel } from '../lib/format'
 import { useNow, useWakeLock } from '../lib/hooks'
 import * as S from '../lib/session'
 import {
-  currentVariant, emomTasksAt, goalFor, isNewRecord, lastLog, recordKey, recordText, RIR_LABEL, sameVariantLogs, type Goal,
+  currentVariant, emomTasksAt, goalFor, isNewRecord, lastLog, recordDetail, recordKey, recordText, RIR_LABEL, sameVariantLogs, workSets, type Goal,
 } from '../lib/training'
 import { useStore } from '../store'
-import type { ActiveSession, CircuitBlock, EmomBlock, EmomTask, Exercise, MinuteResult, Rir } from '../types'
+import type { ActiveSession, CircuitBlock, EmomBlock, Exercise, MinuteResult, Rir, SessionRow, SetKind } from '../types'
+import { taskText } from './Home'
 
 const RIRS: [Rir, string][] = [['easy', RIR_LABEL.easy], ['ok', RIR_LABEL.ok], ['fail', RIR_LABEL.fail]]
-
-export const taskText = (t: EmomTask) => `${t.reps} ${t.name}`
+const RESTS = [0, 30, 45, 60, 75, 90, 120, 150, 180]
+const restText = (sec: number) => (sec === 0 ? 'без отдыха' : sec < 60 ? `${sec} с` : `${Math.floor(sec / 60)} мин${sec % 60 ? ` ${sec % 60} с` : ''}`)
 
 const goalText = (g: Goal, u: string) => {
-  if (g.kind === 'harder') return `перейти на вариант сложнее: ${g.next.name}`
+  if (g.kind === 'harder') return 'пора на вариант сложнее'
   if (g.kind === 'less-rest') return 'сократить отдых'
   return `${range(g.from, g.to)} ${u}`
+}
+
+type Change = (fn: (a: ActiveSession, now: number) => ActiveSession) => void
+type RowRef = { exerciseId: string; rowId: number }
+
+const findExercise = (s: ActiveSession, id: string) => {
+  for (const b of s.blocks)
+    if (b.kind === 'circuit') {
+      const ex = b.exercises.find((e) => e.id === id)
+      if (ex) return { block: b, ex }
+    }
+  return null
 }
 
 interface Props {
@@ -31,13 +45,17 @@ interface Props {
 export function Workout({ session: s, onExit, onFinished }: Props) {
   const { data, update, notify } = useStore()
   const [asking, setAsking] = useState(false)
+  const [rating, setRating] = useState<RowRef | null>(null)
   const paused = s.pausedAt !== null
   const now = useNow(!paused)
   const awake = useWakeLock(!paused)
-  const block = s.blocks[s.pos.block]
+  const [emomId, setEmomId] = useState<string | null>(() => s.blocks.find((b) => b.kind === 'emom' && s.emoms[b.id] && !s.emoms[b.id].closed)?.id ?? null)
+  const emom = s.blocks.find((b): b is EmomBlock => b.kind === 'emom' && b.id === emomId)
+  const next = S.nextRow(s)
+  const progress = S.sessionProgress(s)
+  const complete = S.isComplete(s)
 
-  const change = (fn: (a: ActiveSession, now: number) => ActiveSession) =>
-    update((d) => (d.active ? { ...d, active: fn(d.active, Date.now()) } : d))
+  const change: Change = (fn) => update((d) => (d.active ? { ...d, active: fn(d.active, Date.now()) } : d))
   const play = (kind: Signal) => signal(kind, data.settings)
 
   // Отметка «приложение живо»: по ней после перезагрузки видно, сколько оно было закрыто.
@@ -52,30 +70,46 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
   const restLeft = Math.ceil(S.restLeftMs(s, now) / 1000)
   const cue = useRef('')
   useEffect(() => {
-    if (paused || s.phase !== 'rest' || !s.rest || restLeft > 3) return
+    if (paused || !s.rest || restLeft > 3) return
     const key = `${s.rest.endAt}:${restLeft}`
     if (cue.current === key) return
     cue.current = key
     signal(restLeft > 0 ? 'tick' : 'go', data.settings)
     if (restLeft <= 0) update((d) => (d.active ? { ...d, active: S.endRest(d.active) } : d))
-  }, [paused, s.phase, s.rest, restLeft, data.settings, update])
+  }, [paused, s.rest, restLeft, data.settings, update])
 
-  const save = (ex: Exercise, b: CircuitBlock, value: number) => {
-    const e = S.logExercise(b, ex, [])
-    const sessionBest = Math.max(
-      0,
-      ...s.sets
-        .filter((x) => {
-          const xb = s.blocks[x.pos.block]
-          return xb.kind === 'circuit' && recordKey(S.logExercise(xb, xb.exercises[x.pos.ex], [])) === recordKey(e)
-        })
-        .map((x) => x.value),
-    )
-    if (isNewRecord(data.workouts, e, value, sessionBest)) {
-      play('record')
-      notify(`Новый рекорд: ${recordText(e.family, e.name, e.type, value)}`, 'record', e.type === 'time' ? undefined : e.name)
+  // После отметки подхода подводим к следующему упражнению суперсета.
+  const nextKey = next && `${next.exerciseId}:${next.rowId}`
+  const shown = useRef(nextKey)
+  useEffect(() => {
+    if (shown.current === nextKey) return
+    shown.current = nextKey
+    if (!nextKey) return
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById(`row-${nextKey}`)?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
+  }, [nextKey])
+
+  const check = (ex: Exercise, block: CircuitBlock, row: SessionRow) => {
+    if (row.done) {
+      change((a) => S.reopenRow(a, ex.id, row.id))
+      setRating(null)
+      return
     }
-    change((a, t) => S.logSet(a, value, t))
+    const timing = s.stopwatch?.exerciseId === ex.id && s.stopwatch.rowId === row.id
+    const value = timing ? S.stopwatchSec(s, Date.now()) : row.value
+    if (value <= 0) return notify('Сначала впиши результат', 'error')
+    const e = S.logExercise(block, ex, [])
+    if (row.kind !== 'warmup') {
+      const key = recordKey(e, row.weight)
+      const sessionBest = Math.max(0, ...s.blocks.flatMap((b) => (b.kind !== 'circuit' ? [] : b.exercises.flatMap((x) =>
+        (s.rows[x.id] ?? []).filter((r) => r.done && r.kind !== 'warmup' && recordKey(S.logExercise(b, x, []), r.weight) === key).map((r) => r.value)))))
+      if (isNewRecord(data.workouts, e, row.weight, value, sessionBest)) {
+        play('record')
+        notify(`Новый рекорд: ${recordText(e.family, e.name, e.type, value)}`, 'record', [recordDetail(e.family, e.name, e.type), weightLabel(row.weight)].filter(Boolean).join(', '))
+      }
+    }
+    change((a, t) => S.completeRow(a, ex.id, row.id, t))
+    setRating(row.kind === 'work' ? { exerciseId: ex.id, rowId: row.id } : null)
   }
 
   const finish = () => {
@@ -89,78 +123,78 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
     update((d) => ({ ...d, active: null }))
     onExit()
   }
-  const exit = () => {
-    change(S.pause)
-    onExit()
-  }
-
-  const last = s.sets.at(-1)
-  // После начала EMOM исправлять силовой подход уже поздно.
-  const rating = block.kind === 'emom' && s.phase !== 'rest' ? null : last
 
   return (
-    <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-void" role="dialog" aria-modal="true" aria-label={`Тренировка ${s.workoutId}`}>
-      <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-        <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <button type="button" className="btn justify-self-start px-3" onClick={exit} aria-label="Выйти, тренировка останется на паузе">
-            <Icon name="back" />
-          </button>
-          <div className="text-center">
-            <Digits value={formatClock(S.activeMs(s, now) / 1000)} className="text-2xl" />
-            <div className="text-xs text-dim">Тренировка {s.workoutId}</div>
+    <div className="fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={`Тренировка ${s.workoutId}`}>
+      <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4">
+        <header className="sticky top-0 z-20 -mx-4 bg-bg/90 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-lg">
+          <div className="grid grid-cols-[3rem_1fr_3rem] items-center gap-3">
+            <button type="button" className="btn btn-icon" onClick={() => { change(S.pause); onExit() }} aria-label="Выйти, тренировка останется на паузе"><Icon name="back" /></button>
+            <div className="text-center">
+              <div className="big text-2xl leading-none">{formatClock(S.activeMs(s, now) / 1000)}</div>
+              <div className="mt-1 text-sm text-dim">Тренировка {s.workoutId} · {progress.done} из {progress.total}</div>
+            </div>
+            <button type="button" className="btn btn-icon" onClick={() => change(S.pause)} aria-label="Пауза"><Icon name="pause" /></button>
           </div>
-          <div className="flex gap-2 justify-self-end">
-            <button type="button" className="btn px-3" onClick={() => change(S.pause)} aria-label="Пауза">
-              <Icon name="pause" />
-            </button>
-            <button type="button" className="btn px-3 text-acid" onClick={() => (s.phase === 'done' ? finish() : setAsking(true))} aria-label="Завершить тренировку">
-              <Icon name="check" />
-            </button>
-          </div>
+          <div className="mt-3"><Bar ratio={progress.done / (progress.total || 1)} label="Выполнено подходов" /></div>
         </header>
-        {!awake && !paused && (
-          <p className="mt-2 text-center text-xs text-dim">Экран может погаснуть. Таймеры продолжат идти, но сигнал лучше слышно с включённым экраном.</p>
-        )}
 
         {paused ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-            <h1 className="font-display glow-pink text-4xl font-bold">Пауза</h1>
-            <p className="text-dim">Подходов записано: {s.sets.length}</p>
-            <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={() => change(S.resume)}>
-              <Icon name="play" /> Продолжить
-            </button>
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-10 text-center">
+            <h1 className="h1">Пауза</h1>
+            <p className="text-dim">Сделано {progress.done} из {progress.total}. Всё сохранено.</p>
+            <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={() => change(S.resume)}><Icon name="play" /> Продолжить</button>
             <button type="button" className="btn w-full" onClick={onExit}>Выйти и вернуться позже</button>
+          </div>
+        ) : emom ? (
+          <div className="flex flex-1 flex-col pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+            <Emom key={emom.id} session={s} block={emom} now={now} change={change} play={play} onBack={() => setEmomId(null)} />
           </div>
         ) : (
           <>
-            {rating && <RateStrip key={s.sets.length} session={s} onRate={(r) => change((a) => S.rateLastSet(a, r))} onUndo={() => change(S.undoLastSet)} />}
-            {s.phase === 'done' ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
-                <h1 className="font-display glow-acid text-3xl font-bold">Всё сделано</h1>
-                <p className="text-dim">Осталось сохранить тренировку.</p>
-                <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={finish}>Завершить</button>
+            <div className="flex-1 space-y-5 pt-1 pb-64">
+              {!awake && <p className="px-3 text-sm text-dim">Экран может погаснуть. Таймеры продолжат идти, но сигнал лучше слышно с включённым экраном.</p>}
+              {s.blocks.map((b) => (
+                <section key={b.id} className="space-y-2">
+                  <h2 className="section">{b.name}{b.kind === 'circuit' && b.exercises.length > 1 && ' · чередуй по кругу'}</h2>
+                  {b.kind === 'circuit' ? (
+                    b.exercises.map((e) => <ExerciseCard key={e.id} session={s} block={b} ex={e} next={next} now={now} change={change} onCheck={(r) => check(e, b, r)} />)
+                  ) : (
+                    <EmomCard block={b} session={s} onOpen={() => setEmomId(b.id)} />
+                  )}
+                </section>
+              ))}
+            </div>
+            <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px]">
+              <div className="float pointer-events-auto space-y-3 rounded-t-[1.75rem] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+                {rating && <RatePanel session={s} target={rating} onRate={(r) => { change((a) => S.rateRow(a, rating.exerciseId, rating.rowId, r)); setRating(null) }} />}
+                {s.rest ? (
+                  <div className="flex items-center gap-3">
+                    <Ring ratio={S.restLeftMs(s, now) / s.rest.total} pulse={restLeft <= 3} size={76} width={8} color={restLeft <= 3 ? 'var(--color-clay)' : 'var(--color-ink)'}>
+                      <span className="big text-lg" role="timer">{formatClock(restLeft)}</span>
+                    </Ring>
+                    <div className="grid flex-1 grid-cols-2 gap-2">
+                      <button type="button" className="btn h-14" onClick={() => change((a) => S.extendRest(a, 15))}>+15 с</button>
+                      <button type="button" className="btn btn-main h-14 px-2" onClick={() => change(S.endRest)}>Пропустить</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" className={`btn h-14 w-full text-lg ${complete ? 'btn-main' : ''}`} onClick={() => (complete ? finish() : setAsking(true))}>Завершить</button>
+                )}
               </div>
-            ) : s.phase === 'rest' ? (
-              <Rest session={s} left={restLeft} now={now} onMore={() => change((a) => S.extendRest(a, 15))} onSkip={() => change(S.endRest)} />
-            ) : block.kind === 'emom' ? (
-              <Emom key={block.id} session={s} block={block} now={now} change={change} play={play} />
-            ) : (
-              <SetCard key={`${s.pos.block}-${s.pos.round}-${s.pos.ex}-${block.exercises[s.pos.ex].variantId}`} session={s} block={block} now={now} onSave={save} change={change} />
-            )}
+            </div>
           </>
         )}
       </div>
       {asking && (
         <Confirm
           title="Завершить тренировку?"
-          text={S.isBlank(s) ? 'Пока ничего не записано, поэтому в историю тренировка не попадёт.' : `Программа пройдена не до конца. Сохраню то, что сделано: ${s.sets.length} ${plural(s.sets.length, ['подход', 'подхода', 'подходов'])}.`}
+          text={S.isBlank(s) ? 'Пока ничего не отмечено, поэтому в журнал тренировка не попадёт.' : `Сделано ${progress.done} из ${progress.total}. Сохраню только отмеченное.`}
           yes={S.isBlank(s) ? 'Завершить без записи' : 'Завершить и сохранить'}
           onYes={finish}
           onClose={() => setAsking(false)}
         >
-          {!S.isBlank(s) && (
-            <button type="button" className="btn btn-danger" onClick={discard}>Удалить, не сохраняя</button>
-          )}
+          {!S.isBlank(s) && <button type="button" className="btn btn-danger" onClick={discard}>Удалить, не сохраняя</button>}
         </Confirm>
       )}
     </div>
@@ -168,164 +202,173 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
 }
 
 /* ── Оценка последнего подхода ─────────────────────── */
-function RateStrip({ session: s, onRate, onUndo }: { session: ActiveSession; onRate: (r: Rir) => void; onUndo: () => void }) {
-  const last = s.sets.at(-1)!
-  const b = s.blocks[last.pos.block] as CircuitBlock
-  const v = currentVariant(b.exercises[last.pos.ex])
+function RatePanel({ session: s, target, onRate }: { session: ActiveSession; target: RowRef; onRate: (r: Rir) => void }) {
+  const found = findExercise(s, target.exerciseId)
+  const row = s.rows[target.exerciseId]?.find((r) => r.id === target.rowId)
+  if (!found || !row?.done) return null
   return (
-    <div className="glass card-in mt-3 p-3">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1 text-sm text-dim">
-          {v.name}: <span className="font-semibold text-ink">{last.value} {unit(v.type)}</span>
-        </div>
-        <button type="button" className="btn -my-1 px-3 text-sm" onClick={onUndo}>
-          <Icon name="undo" size={18} /> Исправить
-        </button>
-      </div>
-      <div className="mt-2">
-        <Segmented label="Как прошёл подход" value={last.rir} options={RIRS} onChange={onRate} />
-      </div>
+    <div>
+      <p className="mb-2 px-1 text-sm text-dim">{currentVariant(found.ex).name}, {row.value}: как прошёл подход?</p>
+      <Segmented label="Как прошёл подход" value={row.rir} options={RIRS} onChange={onRate} />
     </div>
   )
 }
 
-/* ── Подход ────────────────────────────────────────── */
-type Change = (fn: (a: ActiveSession, now: number) => ActiveSession) => void
+/* ── Карточка упражнения ───────────────────────────── */
+interface ExerciseCardProps {
+  session: ActiveSession
+  block: CircuitBlock
+  ex: Exercise
+  next: RowRef | null
+  now: number
+  change: Change
+  onCheck: (r: SessionRow) => void
+}
 
-function SetCard({ session: s, block, now, onSave, change }: { session: ActiveSession; block: CircuitBlock; now: number; onSave: (e: Exercise, b: CircuitBlock, v: number) => void; change: Change }) {
+function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: ExerciseCardProps) {
   const { data, update } = useStore()
-  const ex = block.exercises[s.pos.ex]
+  const [dialog, setDialog] = useState<'menu' | 'variant' | 'rest' | number | null>(null)
   const v = currentVariant(ex)
-  const isTime = v.type === 'time'
-  const goal = goalFor(data.workouts, ex, s.pos.round)
+  const rows = s.rows[ex.id] ?? []
   const last = sameVariantLogs(data.workouts, ex).at(-1)
   const other = last ? null : lastLog(data.workouts, ex.id)
-  const fresh = S.setsOf(s, s.pos.block, s.pos.ex).length === 0
-  const [reps, setReps] = useState(goal.from)
-  const [choosing, setChoosing] = useState(false)
-
-  const running = s.stopwatch.startAt !== null
-  const sec = Math.floor(S.stopwatchMs(s, now) / 1000)
-  const value = isTime ? sec : reps
-  const setValue = (n: number) => {
-    const x = Math.min(9999, Math.max(0, n))
-    if (isTime) change((a) => S.setStopwatch(a, x))
-    else setReps(x)
-  }
-  const step = isTime ? 5 : 1
+  const prev = last ?? other
+  const isTime = v.type === 'time'
+  const untouched = rows.every((r) => !r.done)
+  const close = () => setDialog(null)
+  const picked = typeof dialog === 'number' ? rows.find((r) => r.id === dialog) : undefined
+  let round = 0
 
   return (
-    <div className="card-in flex flex-1 flex-col pt-4">
-      <p className="text-sm font-medium text-cyan">
-        {block.name} · круг {s.pos.round + 1}/{block.rounds} · упражнение {s.pos.ex + 1}/{block.exercises.length}
-      </p>
-      <h1 className="font-display mt-1 text-[1.65rem] leading-tight font-bold">{v.name}</h1>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <span className="chip">{weightLabel(v.weight)}</span>
-        <span className="chip">{range(v.min, v.max)} {unit(v.type)}</span>
-        {ex.toReserve && <span className="chip">до запаса 1–2</span>}
-        {fresh && ex.ladder.length > 1 && (
-          <button type="button" className="chip relative text-cyan before:absolute before:-inset-x-1 before:-inset-y-2.5" onClick={() => setChoosing(true)}>
-            Сменить вариант
-          </button>
-        )}
-      </div>
-
-      <div className="glass mt-4 space-y-2 p-3 text-[15px]">
-        <div className="flex gap-2">
-          <span className="w-28 shrink-0 text-dim">В прошлый раз</span>
-          {last ? (
-            <span className="flex flex-wrap gap-x-3 font-semibold">
-              {last.sets.map((x, i) => <span key={i} className={i === s.pos.round ? 'text-cyan' : ''}>{x.value}</span>)}
-            </span>
-          ) : other ? (
-            <span>{other.sets.map((x) => x.value).join(' · ')} <span className="text-dim">({other.name}, {weightLabel(other.weight)})</span></span>
-          ) : (
-            <span className="text-dim">ещё не делал</span>
-          )}
+    <article className="card p-4" aria-label={v.name}>
+      <header className="flex items-center gap-3">
+        <MuscleIcon muscle={ex.muscle} />
+        <div className="min-w-0 flex-1">
+          <h3 className="leading-snug font-semibold">{v.name}</h3>
+          <p className="text-sm text-dim">{range(v.min, v.max)} {unit(v.type)}{ex.toReserve && ', до запаса 1–2'}</p>
         </div>
-        <div className="flex gap-2">
-          <span className="w-28 shrink-0 text-dim">Цель</span>
-          <span className="font-semibold text-acid">{goalText(goal, unit(v.type))}</span>
-        </div>
-      </div>
-      {fresh && <div className="mt-3"><AdviceBanner ex={ex} blockId={block.id} blockRest={block.restSec} /></div>}
+        <button type="button" className="btn btn-icon shadow-none" onClick={() => setDialog('menu')} aria-label={`Действия: ${v.name}`}><Icon name="dots" /></button>
+      </header>
+      {prev && (
+        <p className="mt-3 text-sm text-dim">
+          В прошлый раз: <span className="font-semibold text-ink">{workSets(prev).map((x) => x.value).join(' · ')}</span>
+          {other ? ` (${other.name})` : ''}
+        </p>
+      )}
+      {untouched && <div className="mt-3 empty:hidden"><AdviceBanner ex={ex} blockId={block.id} blockRest={block.restSec} /></div>}
 
-      <div className="mt-auto pt-5">
-        {isTime && (
-          <button type="button" className={`btn mb-4 w-full ${running ? 'border-pink text-[#ff8be8]' : 'btn-on'}`} onClick={() => change(S.toggleStopwatch)}>
-            <Icon name={running ? 'pause' : 'play'} /> {running ? 'Стоп' : sec > 0 ? 'Продолжить секундомер' : 'Запустить секундомер'}
-          </button>
-        )}
-        <div className="grid grid-cols-[5rem_1fr_5rem] items-center gap-2">
-          <button type="button" className="btn size-20 rounded-full" disabled={running} onClick={() => setValue(value - step)} aria-label={`Меньше на ${step}`}>
-            <Icon name="minus" size={32} />
-          </button>
-          <div className="text-center">
-            <NumberInput
-              label={isTime ? 'Секунды' : 'Повторы'} value={value} onCommit={setValue} max={9999} disabled={running}
-              className="font-display glow-cyan w-full rounded-2xl bg-transparent py-1 text-center text-7xl leading-none font-bold tabular-nums disabled:opacity-100"
-            />
-            <div className="mt-1 text-sm text-dim">{isTime ? 'секунд' : v.type === 'reps_per_side' ? 'на сторону' : 'повторов'}</div>
-          </div>
-          <button type="button" className="btn size-20 rounded-full" disabled={running} onClick={() => setValue(value + step)} aria-label={`Больше на ${step}`}>
-            <Icon name="plus" size={32} />
-          </button>
+      <div className="mt-3 border-t border-line pt-3">
+        <div className="mb-1 grid grid-cols-[3rem_1fr_1fr_3rem] gap-2 text-center text-xs text-dim" aria-hidden="true">
+          <span>Подход</span><span>Вес, кг</span><span>{isTime ? 'Секунды' : v.type === 'reps_per_side' ? 'На сторону' : 'Повторы'}</span><span />
         </div>
-        <button type="button" className="btn btn-main mt-5 h-16 w-full text-xl" disabled={value <= 0} onClick={() => onSave(ex, block, value)}>Готово</button>
-        <button type="button" className="btn mt-2 w-full border-transparent bg-transparent text-dim" onClick={() => change(S.skipStep)}>Пропустить подход</button>
+        <ol className="space-y-2">
+          {rows.map((r) => {
+            const index = r.kind === 'work' ? round++ : -1
+            const badge = r.kind === 'warmup' ? 'Р' : r.kind === 'drop' ? 'Д' : String(index + 1)
+            const name = r.kind === 'warmup' ? 'разминка' : r.kind === 'drop' ? 'дроп-сет' : `подход ${index + 1}`
+            const isNext = next?.exerciseId === ex.id && next.rowId === r.id
+            const timing = s.stopwatch?.exerciseId === ex.id && s.stopwatch.rowId === r.id
+            const value = timing ? S.stopwatchSec(s, now) : r.value
+            const cell = `h-12 w-full min-w-0 rounded-full border text-center text-lg font-semibold tabular-nums ${r.done ? 'border-[#b9dcb8] bg-leaf text-green' : isNext ? 'border-ink bg-card' : 'border-[#c9c9c0] bg-card text-dim'}`
+            const step = isTime ? 5 : 1
+            const bump = (n: number) => change((a) => S.patchRow(a, ex.id, r.id, { value: Math.max(0, r.value + n) }))
+            return (
+              <li key={r.id} id={`row-${ex.id}:${r.id}`}>
+                <div className="grid grid-cols-[3rem_1fr_1fr_3rem] items-center gap-2">
+                  <button type="button" onClick={() => setDialog(r.id)} aria-label={`Изменить: ${name}`} className={`grid size-12 place-items-center rounded-full border font-semibold ${r.done ? 'border-green bg-green text-white' : 'border-[#c9c9c0]'}`}>{badge}</button>
+                  <NumberInput label={`Вес, ${name}`} value={r.weight} max={1000} decimals disabled={r.done} onCommit={(weight) => change((a) => S.patchRow(a, ex.id, r.id, { weight }))} className={cell} />
+                  <NumberInput label={`${isTime ? 'Секунды' : 'Повторы'}, ${name}`} value={value} max={9999} disabled={r.done || timing} onCommit={(n) => change((a) => S.patchRow(a, ex.id, r.id, { value: n }))} className={cell} />
+                  <button type="button" onClick={() => onCheck(r)} aria-pressed={r.done} aria-label={`Готово: ${name}`} className={`grid size-12 place-items-center rounded-full border ${r.done ? 'border-[#b9dcb8] bg-leaf text-green' : isNext ? 'border-ink bg-ink text-white' : 'border-[#8d8e82] text-dim'}`}><Icon name="check" /></button>
+                </div>
+                {r.done && r.rir && <p className="mt-1 text-center text-xs text-dim">{RIR_LABEL[r.rir]}</p>}
+                {isNext && !r.done && (
+                  <div className="mt-2 grid grid-cols-[3rem_1fr_3rem] items-center gap-2 rounded-full bg-bg p-1">
+                    <button type="button" className="btn btn-icon" disabled={timing} onClick={() => bump(-step)} aria-label={`Меньше на ${step}`}><Icon name="minus" /></button>
+                    {isTime ? (
+                      <button type="button" className={`btn px-2 ${timing ? 'border-clay text-[#a8432a]' : ''}`} onClick={() => change(timing ? S.stopStopwatch : (a, t) => S.startStopwatch(a, ex.id, r.id, t))}>
+                        <Icon name={timing ? 'pause' : 'timer'} size={20} /> {timing ? 'Стоп' : 'Секундомер'}
+                      </button>
+                    ) : (
+                      <span className="text-center text-sm">Цель: <span className="font-semibold text-green">{goalText(goalFor(data.workouts, ex, Math.max(0, index)), unit(v.type))}</span></span>
+                    )}
+                    <button type="button" className="btn btn-icon" disabled={timing} onClick={() => bump(step)} aria-label={`Больше на ${step}`}><Icon name="plus" /></button>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
       </div>
+      <footer className="mt-3 grid grid-cols-2 border-t border-line pt-2">
+        <button type="button" className="btn btn-quiet px-2" onClick={() => change((a) => S.addRow(a, ex.id, 'work'))}><Icon name="plus" size={20} /> Подход</button>
+        <button type="button" className="btn btn-quiet px-2" onClick={() => setDialog('rest')} aria-label={`Отдых: ${restText(block.restSec)}`}><Icon name="timer" size={20} /> {restText(block.restSec)}</button>
+      </footer>
 
-      {choosing && (
-        <Modal title="Вариант упражнения" onClose={() => setChoosing(false)}>
-          <p className="mb-3 text-sm text-dim">От лёгкого к сложному. Выбор сохранится в программе.</p>
+      {dialog === 'menu' && (
+        <Modal title={v.name} onClose={close}>
           <div className="grid gap-2">
-            {ex.ladder.map((x) => (
-              <button
-                key={x.id} type="button" aria-pressed={x.id === v.id} className={`btn justify-between text-left ${x.id === v.id ? 'btn-on' : ''}`}
-                onClick={() => {
-                  update((d) => switchVariant(d, ex.id, x.id))
-                  setChoosing(false)
-                }}
-              >
-                <span>{x.name}</span>
-                <span className="shrink-0 text-sm font-normal text-dim">{weightLabel(x.weight)}</span>
-              </button>
+            {ex.ladder.length > 1 && <button type="button" className="btn" disabled={!untouched} onClick={() => setDialog('variant')}>{untouched ? 'Сменить вариант' : 'Вариант меняется до первого подхода'}</button>}
+            {([['warmup', 'Добавить разминку'], ['drop', 'Добавить дроп-сет']] as [SetKind, string][]).map(([kind, t]) => (
+              <button key={kind} type="button" className="btn" onClick={() => { change((a) => S.addRow(a, ex.id, kind)); close() }}>{t}</button>
             ))}
-            <button type="button" className="btn" onClick={() => setChoosing(false)}>Отмена</button>
+            <button type="button" className="btn btn-danger" onClick={() => { change((a) => rows.filter((r) => !r.done).reduce((acc, r) => S.removeRow(acc, ex.id, r.id), a)); close() }}>Пропустить оставшиеся подходы</button>
           </div>
         </Modal>
       )}
-    </div>
-  )
-}
-
-/* ── Отдых ─────────────────────────────────────────── */
-function Rest({ session: s, left, now, onMore, onSkip }: { session: ActiveSession; left: number; now: number; onMore: () => void; onSkip: () => void }) {
-  const next = s.blocks[s.pos.block]
-  const ex = S.currentExercise(s)
-  return (
-    <div className="card-in flex flex-1 flex-col justify-between gap-4 pt-5">
-      <div className="text-center">
-        <p className="text-sm text-dim">Дальше: {next.name}{next.kind === 'circuit' && ` · круг ${s.pos.round + 1}/${next.rounds}`}</p>
-        <p className="font-display text-xl font-bold">{ex ? currentVariant(ex).name : 'EMOM'}</p>
-      </div>
-      <Ring ratio={s.rest ? S.restLeftMs(s, now) / s.rest.total : 0} pulse={left <= 3}>
-        <span className="text-dim">Отдых</span>
-        <Digits value={formatClock(left)} className="glow-cyan text-5xl" />
-      </Ring>
-      <div className="grid grid-cols-2 gap-3">
-        <button type="button" className="btn h-16 text-lg" onClick={onMore}>+15 с</button>
-        <button type="button" className="btn btn-on h-16 text-lg" onClick={onSkip}>Пропустить</button>
-      </div>
-    </div>
+      {dialog === 'variant' && (
+        <Modal title="Вариант упражнения" onClose={close}>
+          <p className="mb-3 px-1 text-sm text-dim">От лёгкого к сложному. Выбор сохранится в программе.</p>
+          <div className="grid gap-2">
+            {ex.ladder.map((x) => (
+              <button key={x.id} type="button" aria-pressed={x.id === v.id} className={`btn justify-between text-left ${x.id === v.id ? 'btn-on' : ''}`} onClick={() => { update((d) => switchVariant(d, ex.id, x.id)); close() }}>
+                <span>{x.name}</span><span className="shrink-0 text-sm font-normal">{weightLabel(x.weight)}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {dialog === 'rest' && (
+        <Modal title="Отдых после круга" onClose={close}>
+          <p className="mb-3 px-1 text-sm text-dim">Общий для блока «{block.name}». Сохранится в программе.</p>
+          <div className="grid grid-cols-3 gap-2">
+            {RESTS.map((sec) => <button key={sec} type="button" aria-pressed={sec === block.restSec} className={`btn px-1 ${sec === block.restSec ? 'btn-on' : ''}`} onClick={() => { update((d) => setBlockRest(d, block.id, sec)); close() }}>{restText(sec)}</button>)}
+          </div>
+        </Modal>
+      )}
+      {picked && (
+        <Modal title="Вид подхода" onClose={close}>
+          <div className="grid gap-2">
+            {([['work', 'Рабочий'], ['warmup', 'Разминка'], ['drop', 'Дроп-сет']] as [SetKind, string][]).map(([kind, t]) => (
+              <button key={kind} type="button" aria-pressed={kind === picked.kind} className={`btn ${kind === picked.kind ? 'btn-on' : ''}`} onClick={() => { change((a) => S.patchRow(a, ex.id, picked.id, { kind })); close() }}>{t}</button>
+            ))}
+            <button type="button" className="btn btn-danger" onClick={() => { change((a) => S.removeRow(a, ex.id, picked.id)); close() }}><Icon name="trash" size={18} /> Удалить подход</button>
+          </div>
+        </Modal>
+      )}
+    </article>
   )
 }
 
 /* ── EMOM ──────────────────────────────────────────── */
+function EmomCard({ block, session: s, onOpen }: { block: EmomBlock; session: ActiveSession; onOpen: () => void }) {
+  const st = S.emomState(s, block.id)
+  return (
+    <article className="card p-4">
+      <h3 className="font-semibold">{block.minutes} {plural(block.minutes, ['минута', 'минуты', 'минут'])}, каждую минуту новое задание</h3>
+      <p className="mt-2 text-sm text-dim">Нечётные: {block.odd.map(taskText).join(' + ') || 'отдых'}</p>
+      <p className="text-sm text-dim">Чётные: {block.even.map(taskText).join(' + ') || 'отдых'}</p>
+      {st.closed ? (
+        <p className="mt-3 font-semibold text-green">Готово: {st.results.filter((r) => r === 'done').length} из {block.minutes} минут</p>
+      ) : (
+        <button type="button" className="btn btn-main mt-4 h-14 w-full text-lg" onClick={onOpen}>Открыть таймер</button>
+      )}
+    </article>
+  )
+}
+
 const MARKS: [Exclude<MinuteResult, null>, string][] = [['done', 'Выполнил'], ['missed', 'Не успел']]
 
-function Emom({ session: s, block, now, change, play }: { session: ActiveSession; block: EmomBlock; now: number; change: Change; play: (k: Signal) => void }) {
+function Emom({ session: s, block, now, change, play, onBack }: { session: ActiveSession; block: EmomBlock; now: number; change: Change; play: (k: Signal) => void; onBack: () => void }) {
   const { status, minute, secondsLeft } = S.emomClock(s, block.id, block.minutes, now)
   const { results } = S.emomState(s, block.id)
   const [picked, setPicked] = useState<number | null>(null)
@@ -345,24 +388,28 @@ function Emom({ session: s, block, now, change, play }: { session: ActiveSession
 
   const tasksFor = (i: number) => emomTasksAt(block, i)
   const marked = picked ?? minute
+  const finish = () => {
+    change((a) => S.closeEmom(a, block.id))
+    onBack()
+  }
 
   if (status === 'ready')
     return (
-      <div className="card-in flex flex-1 flex-col pt-5">
-        <p className="text-sm font-medium text-cyan">{block.name}</p>
-        <h1 className="font-display mt-1 text-2xl font-bold">{block.minutes} {plural(block.minutes, ['минута', 'минуты', 'минут'])}</h1>
+      <div className="card-in flex flex-1 flex-col pt-3">
+        <p className="text-dim">{block.name}</p>
+        <h1 className="h1 mt-1">{block.minutes} {plural(block.minutes, ['минута', 'минуты', 'минут'])}</h1>
         <p className="mt-2 text-dim">Каждую минуту начинай новое задание. Осталось время — отдыхай до сигнала.</p>
         <div className="mt-5 grid gap-3">
           {([['Нечётные минуты', block.odd], ['Чётные минуты', block.even]] as const).map(([t, tasks]) => (
-            <div key={t} className="glass p-4">
+            <div key={t} className="card p-4">
               <div className="text-sm text-dim">{t}</div>
               {tasks.length ? tasks.map((x) => <div key={x.id} className="text-lg font-semibold">{taskText(x)}</div>) : <div className="text-lg">Отдых</div>}
             </div>
           ))}
         </div>
         <div className="mt-auto pt-6">
-          <button type="button" className="btn btn-main h-16 w-full text-xl" onClick={() => change(S.startEmom)}>Старт</button>
-          <button type="button" className="btn mt-2 w-full border-transparent bg-transparent text-dim" onClick={() => change(S.skipStep)}>Пропустить финишер</button>
+          <button type="button" className="btn btn-main h-16 w-full text-xl" onClick={() => change((a, t) => S.startEmom(a, block.id, t))}>Старт</button>
+          <button type="button" className="btn btn-quiet mt-2 w-full text-dim" onClick={onBack}>Назад к списку</button>
         </div>
       </div>
     )
@@ -371,21 +418,21 @@ function Emom({ session: s, block, now, change, play }: { session: ActiveSession
     <div className="card-in flex flex-1 flex-col gap-4 pt-4">
       {status === 'running' ? (
         <>
-          <Ring ratio={secondsLeft / 60} pulse={secondsLeft <= 3} size={230}>
+          <div className="flex justify-center"><Ring ratio={secondsLeft / 60} pulse={secondsLeft <= 3} size={240}>
             <span className="text-dim">Минута {minute + 1}/{block.minutes}</span>
-            <Digits value={String(secondsLeft)} className="glow-cyan text-7xl" />
-          </Ring>
+            <span className="big text-8xl leading-none">{secondsLeft}</span>
+          </Ring></div>
           <div className="text-center" aria-live="polite">
             {tasksFor(minute).length ? (
-              tasksFor(minute).map((t) => <div key={t.id} className="font-display text-2xl leading-snug font-bold">{taskText(t)}</div>)
+              tasksFor(minute).map((t) => <div key={t.id} className="text-2xl leading-snug font-bold tracking-tight">{taskText(t)}</div>)
             ) : (
-              <div className="font-display text-2xl font-bold">Отдых</div>
+              <div className="text-2xl font-bold">Отдых</div>
             )}
           </div>
         </>
       ) : (
         <div className="py-6 text-center">
-          <h1 className="font-display glow-acid text-3xl font-bold">EMOM закончен</h1>
+          <h1 className="h1">EMOM закончен</h1>
           <p className="mt-2 text-dim">Проверь отметки по минутам и продолжай.</p>
         </div>
       )}
@@ -398,7 +445,7 @@ function Emom({ session: s, block, now, change, play }: { session: ActiveSession
               <button
                 key={i} type="button" disabled={locked} aria-pressed={i === marked} onClick={() => setPicked(i === minute && status === 'running' ? null : i)}
                 aria-label={`Минута ${i + 1}: ${r === 'done' ? 'выполнил' : r === 'missed' ? 'не успел' : 'без отметки'}`}
-                className={`btn gap-1 px-1 ${r === 'done' ? 'border-acid/60 text-acid' : r === 'missed' ? 'border-danger/60 text-danger' : ''} ${i === marked ? 'ring-2 ring-cyan' : ''}`}
+                className={`btn gap-1 px-1 ${r === 'done' ? 'border-green bg-leaf text-green' : r === 'missed' ? 'border-danger text-danger' : ''} ${i === marked ? 'ring-2 ring-ink' : ''}`}
               >
                 {i + 1}
                 {r && <Icon name={r === 'done' ? 'check' : 'close'} size={15} />}
@@ -417,9 +464,9 @@ function Emom({ session: s, block, now, change, play }: { session: ActiveSession
           }}
         />
         {status === 'over' ? (
-          <button type="button" className="btn btn-main mt-4 h-16 w-full text-xl" onClick={() => change(S.skipStep)}>Дальше</button>
+          <button type="button" className="btn btn-main mt-4 h-16 w-full text-xl" onClick={finish}>Дальше</button>
         ) : (
-          <button type="button" className="btn mt-2 w-full border-transparent bg-transparent text-dim" onClick={() => change(S.skipStep)}>Закончить EMOM раньше</button>
+          <button type="button" className="btn btn-quiet mt-2 w-full text-dim" onClick={finish}>Закончить EMOM раньше</button>
         )}
       </div>
     </div>

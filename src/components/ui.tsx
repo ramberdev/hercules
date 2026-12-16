@@ -2,10 +2,21 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 
 /* ── Иконки ────────────────────────────────────────── */
 const PATHS = {
-  bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
-  chart: 'M3 20h18M6 16l4-5 4 3 5-8',
-  list: 'M4 6h16M4 12h16M4 18h10',
-  gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5',
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  stats: 'M12 3a9 9 0 109 9h-9zM15.5 3.6A9 9 0 0120.4 8.5H15.5z',
+  body: 'M12 7a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM6 10c4-1 8-1 12 0M9.5 9.5V22M14.5 9.5V22M9.5 15.5h5',
+  menu: 'M4 6h16M9 12h11M4 18h16',
+  calendar: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4M9 14h.01M12 14h.01M15 14h.01M9 17h.01M12 17h.01',
+  flame: 'M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-2 1-3.5 2-4.5C8.5 11 9.5 12 10.5 12 12 9 10.5 6 12 3z',
+  steps: 'M3 16l2-8 4 1c1 3 3 4.5 6 5l4 1c2 .5 2 2 2 4H3zM10 11l-1.5 2M13 13l-1.5 2',
+  moon: 'M20 14.5A8.5 8.5 0 119.5 4 7 7 0 0020 14.5z',
+  drop: 'M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z',
+  dumbbell: 'M8.5 12h7M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5',
+  ruler: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2',
+  camera: 'M4 8h4l1.5-3h5L16 8h4v11H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z',
+  timer: 'M12 21a8 8 0 100-16 8 8 0 000 16zM12 9v4l2.5 2M9.5 2.5h5',
+  dots: 'M6 12h.01M12 12h.01M18 12h.01',
+  right: 'M9 5l7 7-7 7',
   back: 'M15 5l-7 7 7 7',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 4l13 8-13 8z',
@@ -14,9 +25,8 @@ const PATHS = {
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
-  check: 'M4 12l6 6L20 6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   close: 'M6 6l12 12M18 6L6 18',
-  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
 } as const
 export type IconName = keyof typeof PATHS
 
@@ -27,8 +37,8 @@ export const Icon = ({ name, size = 22 }: { name: IconName; size?: number }) => 
 )
 
 /* ── Карточка ──────────────────────────────────────── */
-export const Card = ({ title, aside, hot, children }: { title?: ReactNode; aside?: ReactNode; hot?: boolean; children: ReactNode }) => (
-  <section className={`glass p-4 ${hot ? 'glass-hot' : ''}`}>
+export const Card = ({ title, aside, children, className = '' }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) => (
+  <section className={`card p-4 ${className}`}>
     {(title || aside) && (
       <header className="mb-3 flex items-baseline justify-between gap-3">
         {title && <h2 className="h2">{title}</h2>}
@@ -39,66 +49,84 @@ export const Card = ({ title, aside, hot, children }: { title?: ReactNode; aside
   </section>
 )
 
-/** Цифры одинаковой ширины: в Orbitron нет табличного набора, поэтому каждой цифре даём свою ячейку. */
-export const Digits = ({ value, className = '' }: { value: string; className?: string }) => (
-  <span className={`font-display font-bold tabular-nums ${className}`}>
-    <span className="sr-only">{value}</span>
-    <span aria-hidden="true" className="inline-flex">
-      {[...value].map((c, i) => (
-        <span key={i} className="inline-block text-center" style={{ width: /\d/.test(c) ? '0.86em' : '0.38em' }}>
-          {c}
-        </span>
-      ))}
-    </span>
-  </span>
+export const Section = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
+  <section className="space-y-2">
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="section">{title}</h2>
+      {aside}
+    </div>
+    {children}
+  </section>
 )
 
-export const Stat = ({ label, value, tone = '' }: { label: string; value: ReactNode; tone?: string }) => (
+export const PageHeader = ({ title, onBack, aside }: { title: string; onBack: () => void; aside?: ReactNode }) => (
+  <header className="grid grid-cols-[3rem_1fr_3rem] items-center">
+    <button type="button" className="btn btn-icon" onClick={onBack} aria-label="Назад"><Icon name="back" /></button>
+    <h1 className="h2 text-center">{title}</h1>
+    {aside}
+  </header>
+)
+
+export const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className="min-w-0">
-    <div className={`font-display text-xl font-bold ${tone}`}>{value}</div>
+    <div className="big text-xl">{value}</div>
     <div className="mt-0.5 text-sm text-dim">{label}</div>
   </div>
 )
 
 /* ── Прогресс ──────────────────────────────────────── */
-export const Bar = ({ ratio, label, mark, done }: { ratio: number; label: string; mark?: number; done?: boolean }) => {
-  const pct = Math.round(Math.min(1, Math.max(0, ratio)) * 100)
+const unitRatio = (x: number) => Math.min(1, Math.max(0, x))
+
+export const Bar = ({ ratio, label, color = '#6f715f' }: { ratio: number; label: string; color?: string }) => (
+  <div className="h-2 rounded-full bg-mist" role="progressbar" aria-label={label} aria-valuenow={Math.round(unitRatio(ratio) * 100)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${unitRatio(ratio) * 100}%`, background: ratio >= 1 ? 'var(--color-green)' : color }} />
+  </div>
+)
+
+/** Полукруглый датчик с иконкой в разрыве снизу. */
+export const Gauge = ({ ratio, value, label, icon, onClick }: { ratio: number; value: string; label: string; icon: IconName; onClick: () => void }) => {
+  const len = 2 * Math.PI * 42 * 0.78
+  const arc = { cx: 50, cy: 50, r: 42, fill: 'none', strokeWidth: 5, strokeLinecap: 'round' as const, transform: 'rotate(129.6 50 50)' }
   return (
-    <div className="relative h-3 rounded-full bg-line/70" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div
-        className="h-full rounded-full transition-[width] duration-500"
-        style={{
-          width: `${pct}%`,
-          background: done ? 'var(--color-acid)' : 'linear-gradient(90deg, var(--color-cyan), var(--color-pink))',
-          boxShadow: pct ? `0 0 12px ${done ? 'rgb(57 255 20 / .5)' : 'rgb(0 240 255 / .4)'}` : 'none',
-        }}
-      />
-      {mark !== undefined && mark > 0 && mark < 1 && (
-        <div className="absolute -top-1 h-5 w-0.5 rounded bg-ink" style={{ left: `${mark * 100}%` }} />
-      )}
-    </div>
+    <button type="button" onClick={onClick} className="group flex flex-col items-center" aria-label={`${label}: ${value}`}>
+      <span className="relative block aspect-square w-full max-w-[86px]">
+        <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
+          <circle {...arc} stroke="#fff" strokeDasharray={`${len} 400`} />
+          {ratio > 0 && <circle {...arc} stroke={ratio >= 1 ? 'var(--color-green)' : '#85876f'} strokeDasharray={`${len * unitRatio(ratio)} 400`} />}
+        </svg>
+        <span className="absolute inset-0 grid place-items-center text-[15px] font-semibold tabular-nums">{value}</span>
+        <span className="absolute inset-x-0 bottom-0 grid place-items-center text-dim"><Icon name={icon} size={19} /></span>
+      </span>
+      <span className="text-xs text-dim">{label}</span>
+    </button>
   )
 }
 
-export const Ring = ({ ratio, pulse, children, size = 270 }: { ratio: number; pulse?: boolean; children: ReactNode; size?: number }) => {
-  const id = useId()
-  const r = 92
-  const len = 2 * Math.PI * r
+/** Вложенные кольца: снаружи внутрь в порядке списка. */
+export const Rings = ({ rings, label }: { rings: { ratio: number; color: string }[]; label: string }) => (
+  <svg viewBox="0 0 200 200" className="w-full" role="img" aria-label={label}>
+    <g transform="rotate(-90 100 100)" fill="none" strokeWidth="17" strokeLinecap="round">
+      {rings.map(({ ratio, color }, i) => {
+        const r = 88 - i * 25
+        const len = 2 * Math.PI * r
+        return (
+          <g key={i}>
+            <circle cx="100" cy="100" r={r} stroke="var(--color-bg)" />
+            {ratio > 0 && <circle cx="100" cy="100" r={r} stroke={color} strokeDasharray={`${len * unitRatio(ratio)} ${len}`} />}
+          </g>
+        )
+      })}
+    </g>
+  </svg>
+)
+
+export const Ring = ({ ratio, pulse, children, size, width = 7, color = 'var(--color-ink)' }: { ratio: number; pulse?: boolean; children?: ReactNode; size: number; width?: number; color?: string }) => {
+  const len = 2 * Math.PI * 44
   return (
-    <div className="relative mx-auto aspect-square w-full" style={{ maxWidth: size }}>
-      <svg viewBox="0 0 200 200" className={`size-full -rotate-90 overflow-visible ${pulse ? 'ring-pulse' : ''}`} style={{ transformOrigin: 'center' }} aria-hidden="true">
-        <defs>
-          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#00f0ff" />
-            <stop offset="1" stopColor="#ff2bd6" />
-          </linearGradient>
-        </defs>
-        <circle cx="100" cy="100" r={r} fill="none" stroke="var(--color-line)" strokeWidth="8" />
-        <circle
-          cx="100" cy="100" r={r} fill="none" stroke={`url(#${id})`} strokeWidth="9" strokeLinecap="round"
-          strokeDasharray={len} strokeDashoffset={len * (1 - Math.min(1, Math.max(0, ratio)))}
-          style={{ filter: 'drop-shadow(0 0 7px rgb(0 240 255 / .6))' }}
-        />
+    <div className={`relative shrink-0 ${pulse ? 'ring-pulse' : ''}`} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r="44" fill="none" stroke="var(--color-mist)" strokeWidth={width} />
+        {ratio > 0 && <circle cx="50" cy="50" r="44" fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeDasharray={`${len * unitRatio(ratio)} ${len}`} />}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
     </div>
@@ -157,7 +185,7 @@ export const NumberInput = ({ value, onCommit, label, min = 0, max = 1e6, decima
 
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="min-w-0">
-    <div className="mb-1 text-sm text-dim" aria-hidden="true">{label}</div>
+    <div className="mb-1 pl-1 text-sm text-dim" aria-hidden="true">{label}</div>
     {children}
   </div>
 )
@@ -190,10 +218,13 @@ export const Modal = ({ title, onClose, children }: { title: string; onClose: ()
         onClose()
       }}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="glass m-auto w-[calc(100%-2rem)] max-w-[420px] bg-panel p-0 text-ink"
+      className="sheet-in mx-auto mt-auto mb-0 max-h-[92dvh] w-full max-w-[480px] overflow-y-auto rounded-t-[1.75rem] bg-bg p-0 text-ink"
     >
-      <div className="p-5">
-        <h2 id={id} className="h2 mb-3">{title}</h2>
+      <div className="px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+        <header className="mb-3 flex items-center justify-between gap-3">
+          <h2 id={id} className="pl-1 text-xl font-bold tracking-tight">{title}</h2>
+          <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={20} /></button>
+        </header>
         {children}
       </div>
     </dialog>
@@ -211,7 +242,7 @@ interface ConfirmProps {
 }
 export const Confirm = ({ title, text, yes, danger, onYes, onClose, children }: ConfirmProps) => (
   <Modal title={title} onClose={onClose}>
-    <div className="text-dim">{text}</div>
+    <div className="px-1 text-dim">{text}</div>
     <div className="mt-5 grid gap-2">
       <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-main'}`} onClick={onYes}>{yes}</button>
       {children}

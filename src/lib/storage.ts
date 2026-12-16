@@ -1,9 +1,11 @@
 import type { AppData, Settings } from '../types'
 import { isDateKey } from './date'
-import { defaultProgram } from './program'
+import { defaultProgram, familyMuscle } from './program'
+import { ACTIVITIES, MEASURE_IDS } from './health'
+import { MUSCLE_IDS } from './training'
 
 export const STORAGE_KEY = 'neon-gym'
-export const CURRENT_VERSION = 1
+export const CURRENT_VERSION = 2
 
 export const defaultSettings = (): Settings => ({
   trainingDays: [1, 3, 5],
@@ -11,9 +13,14 @@ export const defaultSettings = (): Settings => ({
   stepsGoal: 10000,
   startWeight: 120,
   loseKg: 10,
+  sleepGoalMin: 480,
+  activityGoalMin: 30,
+  waterGoalMl: 2500,
   sound: true,
   vibration: true,
 })
+
+const emptyMeasures = () => Object.fromEntries(MEASURE_IDS.map((m) => [m, {}])) as AppData['measures']
 
 export const defaultData = (): AppData => ({
   version: CURRENT_VERSION,
@@ -22,13 +29,54 @@ export const defaultData = (): AppData => ({
   workouts: [],
   weights: {},
   steps: {},
+  measures: emptyMeasures(),
+  sleep: {},
+  activities: [],
+  water: {},
   active: null,
 })
 
 type Json = Record<string, unknown>
 
 /** migrations[n] переводит данные версии n в n + 1. При смене схемы добавить сюда шаг и поднять CURRENT_VERSION. */
-const migrations: Record<number, (d: Json) => Json> = {}
+const migrations: Record<number, (d: Json) => Json> = { 1: fromV1 }
+
+/** v1 → v2: у подходов появились свой вес и вид, у упражнений мышечная группа; добавились сон, замеры, активности, вода. */
+function fromV1(d: any): Json {
+  const withMuscle = (e: any) => ({ ...e, muscle: familyMuscle(e.family) })
+  const blocks = (list: any[]) => list.map((b) => (b.kind === 'circuit' ? { ...b, exercises: b.exercises.map(withMuscle) } : b))
+  const fresh = defaultData()
+  return {
+    ...fresh,
+    ...d,
+    version: 2,
+    program: { A: blocks(d.program.A), B: blocks(d.program.B) },
+    settings: { ...fresh.settings, ...d.settings },
+    workouts: d.workouts.map((w: any) => ({
+      ...w,
+      exercises: w.exercises.map((e: any) => ({ ...withMuscle(e), sets: e.sets.map((x: any) => ({ kind: 'work', weight: e.weight, ...x })) })),
+    })),
+    active: d.active && activeFromV1(d.active, blocks(d.active.blocks)),
+  }
+}
+
+/** Незаконченная тренировка v1 шла по одному подходу: переносим сделанное в таблицу. */
+function activeFromV1(a: any, blocks: any[]): Json {
+  const rows: Json = {}
+  blocks.forEach((b, bi) => {
+    if (b.kind !== 'circuit') return
+    b.exercises.forEach((e: any, ei: number) => {
+      const v = e.ladder.find((x: any) => x.id === e.variantId) ?? e.ladder[0]
+      rows[e.id] = Array.from({ length: b.rounds }, (_, id) => {
+        const set = a.sets.find((x: any) => x.pos.block === bi && x.pos.ex === ei && x.pos.round === id)
+        return { id, kind: 'work', weight: v.weight, value: set?.value ?? v.min, rir: set?.rir ?? null, done: !!set }
+      })
+    })
+  })
+  const emoms = Object.fromEntries(Object.entries<any>(a.emoms).map(([k, v]) => [k, { ...v, closed: a.phase === 'done' }]))
+  const { id, workoutId, startedAt, pausedAt, pausedTotal, lastSeen } = a
+  return { id, workoutId, startedAt, pausedAt, pausedTotal, lastSeen, blocks, rows, rest: null, stopwatch: null, emoms }
+}
 
 /* Проверка структуры без внешних библиотек: каждая функция бросает ошибку с путём до поля. */
 class Invalid extends Error {}
@@ -65,12 +113,15 @@ const count = number(0, 1e6, true)
 const weight = number(0, 1000)
 const type = oneOf('reps', 'reps_per_side', 'time')
 const workoutId = oneOf('A', 'B')
+const kind = oneOf('work', 'warmup', 'drop')
+const muscle = oneOf(...MUSCLE_IDS)
+const hhmm: Check = (v, p) => void ((typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) || fail(p, 'ожидалось время ЧЧ:ММ'))
 const rir = nullable(oneOf('easy', 'ok', 'fail'))
 const minute = nullable(oneOf('done', 'missed'))
 const date: Check = (v, p) => void (isDateKey(v) || fail(p, 'неверная дата'))
 
 const variant = object({ id: string, name: string, type, weight, min: count, max: count })
-const exercise = object({ id: string, family: string, restSec: count, toReserve: bool, ladder: array(variant, 1), variantId: string })
+const exercise = object({ id: string, family: string, muscle, restSec: count, toReserve: bool, ladder: array(variant, 1), variantId: string })
 const tasks = array(object({ id: string, name: string, reps: count, weight }))
 const circuit = object({ id: string, name: string, rounds: number(1, 100, true), restSec: count, exercises: array(exercise) })
 const emom = object({ id: string, name: string, minutes: number(1, 180, true), odd: tasks, even: tasks })
@@ -81,7 +132,6 @@ const block: Check = (v, p) => {
   else fail(`${p}.kind`, 'неизвестный тип блока')
 }
 const blocks = array(block)
-const pos = object({ block: count, round: count, ex: count })
 const time = number()
 
 const appData = object({
@@ -89,15 +139,17 @@ const appData = object({
   program: object({ A: blocks, B: blocks }),
   settings: object({
     trainingDays: array(number(0, 6, true)), stepsMin: count, stepsGoal: number(1, 1e6, true),
-    startWeight: number(20, 500), loseKg: number(0.1, 300), sound: bool, vibration: bool,
+    startWeight: number(20, 500), loseKg: number(0.1, 300),
+    sleepGoalMin: number(60, 1200, true), activityGoalMin: number(1, 1440, true), waterGoalMl: number(100, 20_000, true),
+    sound: bool, vibration: bool,
   }),
   workouts: array(
     object({
       id: string, workoutId, date, startedAt: time, finishedAt: time, durationSec: number(),
       exercises: array(
         object({
-          exerciseId: string, family: string, variantId: string, name: string, type, weight,
-          min: count, max: count, rounds: count, restSec: count, sets: array(object({ value: count, rir })),
+          exerciseId: string, family: string, muscle, variantId: string, name: string, type, weight,
+          min: count, max: count, rounds: count, restSec: count, sets: array(object({ kind, weight, value: count, rir })),
         }),
       ),
       emoms: array(object({ name: string, odd: tasks, even: tasks, results: array(minute) })),
@@ -105,22 +157,30 @@ const appData = object({
   ),
   weights: dict(number(20, 500), isDateKey),
   steps: dict(count, isDateKey),
+  measures: object(Object.fromEntries(MEASURE_IDS.map((m) => [m, dict(number(1, 400), isDateKey)]))),
+  sleep: dict(object({ bed: hhmm, wake: hhmm, wakeups: count }), isDateKey),
+  activities: array(object({ id: string, date, kind: oneOf(...Object.keys(ACTIVITIES)), minutes: number(1, 1440, true) })),
+  water: dict(count, isDateKey),
   active: nullable((v, p) => {
     object({
       id: string, workoutId, startedAt: time, pausedAt: nullable(time), pausedTotal: number(), lastSeen: time,
-      blocks: array(block, 1), pos, phase: oneOf('work', 'rest', 'done'),
+      blocks: array(block, 1),
+      rows: dict(array(object({ id: count, kind, weight, value: count, rir, done: bool }))),
       rest: nullable(object({ endAt: number(), total: number(1) })),
-      stopwatch: object({ startAt: nullable(number()), acc: number() }),
-      sets: array(object({ pos, value: count, rir })),
-      emoms: dict(object({ startAt: nullable(number()), results: array(minute) })),
+      stopwatch: nullable(object({ exerciseId: string, rowId: count, startAt: number() })),
+      emoms: dict(object({ startAt: nullable(number()), results: array(minute), closed: bool })),
     })(v, p)
-    const s = v as NonNullable<AppData['active']>
-    const b = s.blocks[s.pos.block]
-    if (!b || (b.kind === 'circuit' && !b.exercises[s.pos.ex])) fail(`${p}.pos`, 'позиция вне программы')
   }),
 })
 
-export type ParseResult = { ok: true; data: AppData } | { ok: false; error: string }
+/** Фото лежат отдельно от остальных данных, но в файл экспорта попадают вместе с ними. */
+export interface PhotoFile {
+  date: string
+  src: string
+}
+const photoList = array(object({ date, src: (v, p) => void ((typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v)) || fail(p, 'ожидалось изображение')) }))
+
+export type ParseResult = { ok: true; data: AppData; photos: PhotoFile[] } | { ok: false; error: string }
 
 export const parseData = (text: string): ParseResult => {
   let raw: unknown
@@ -139,8 +199,10 @@ export const parseData = (text: string): ParseResult => {
       if (!step) return { ok: false, error: `Неизвестная версия данных: ${d.version}` }
       d = step(d)
     }
-    appData(d, '')
-    return { ok: true, data: d as unknown as AppData }
+    const { photos = [], ...rest } = d
+    appData(rest, '')
+    photoList(photos, 'photos')
+    return { ok: true, data: rest as unknown as AppData, photos: photos as PhotoFile[] }
   } catch (e) {
     return { ok: false, error: `Файл повреждён. ${e instanceof Invalid ? e.message : 'Неизвестная ошибка'}` }
   }

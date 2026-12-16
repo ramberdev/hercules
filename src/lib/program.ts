@@ -1,11 +1,18 @@
-import type { Block, EmomTask, Exercise, ExerciseType, Program, Variant } from '../types'
+import type { Block, EmomTask, Exercise, ExerciseType, Muscle, Program, Variant } from '../types'
+
+/** Основная мышечная группа движения: нужна для статистики нагрузки. */
+const MUSCLES: Record<string, Muscle> = {
+  squat: 'legs', lunge: 'legs', rdl: 'glutes', swing: 'glutes', pushup: 'chest', 'floor-press': 'chest',
+  'row-one-arm': 'back', 'row-two': 'back', thruster: 'shoulders', carry: 'core',
+}
+export const familyMuscle = (family: string): Muscle => MUSCLES[family] ?? 'core'
 
 const v = (id: string, name: string, weight: number, min: number, max: number, type: ExerciseType = 'reps'): Variant => ({
   id, name, type, weight, min, max,
 })
 
 const ex = (id: string, family: string, variantId: string, ladder: Variant[], toReserve = false): Exercise => ({
-  id, family, restSec: 0, toReserve, ladder, variantId,
+  id, family, muscle: familyMuscle(family), restSec: 0, toReserve, ladder, variantId,
 })
 
 const pushups = (): Variant[] => [

@@ -1,13 +1,13 @@
 import type {
-  ActiveSession, Block, CircuitBlock, CompletedWorkout, EmomState, Exercise, LoggedExercise, MinuteResult, Position,
-  Program, Rir, WorkoutId,
+  ActiveSession, Block, CircuitBlock, CompletedWorkout, EmomState, Exercise, LoggedExercise, MinuteResult, Program, Rir,
+  SessionRow, SetKind, WorkoutId,
 } from '../types'
 import { toKey } from './date'
-import { currentVariant } from './training'
+import { currentVariant, suggestSet } from './training'
 
 /**
- * Машина состояний тренировки. Все таймеры хранятся в «активных» мс (время без пауз),
- * поэтому пауза, блокировка экрана и перезагрузка не сбивают отсчёт.
+ * Идущая тренировка: таблица подходов по каждому упражнению. Все таймеры хранятся в «активных» мс
+ * (время без пауз), поэтому пауза, блокировка экрана и перезагрузка не сбивают отсчёт.
  */
 
 /** Если приложение было закрыто дольше, тренировка считается поставленной на паузу. */
@@ -21,21 +21,23 @@ export const hasContent = (blocks: Block[]) => blocks.some((b) => !isEmpty(b))
 export const activeMs = (s: ActiveSession, now: number) =>
   Math.max(0, (s.pausedAt ?? now) - s.startedAt - s.pausedTotal)
 
-export const startSession = (program: Program, workoutId: WorkoutId, now: number, id: string): ActiveSession => ({
-  id,
-  workoutId,
-  startedAt: now,
-  pausedAt: null,
-  pausedTotal: 0,
-  lastSeen: now,
-  blocks: structuredClone(program[workoutId].filter((b) => !isEmpty(b))),
-  pos: { block: 0, round: 0, ex: 0 },
-  phase: 'work',
-  rest: null,
-  stopwatch: { startAt: null, acc: 0 },
-  sets: [],
-  emoms: {},
-})
+export const buildRows = (ex: Exercise, rounds: number, workouts: CompletedWorkout[]): SessionRow[] =>
+  Array.from({ length: rounds }, (_, i) => ({
+    id: i, kind: 'work', ...suggestSet(workouts, ex, i), rir: null, done: false,
+  }))
+
+export const startSession = (
+  program: Program, workoutId: WorkoutId, workouts: CompletedWorkout[], now: number, id: string,
+): ActiveSession => {
+  const blocks = structuredClone(program[workoutId].filter((b) => !isEmpty(b)))
+  const rows: ActiveSession['rows'] = {}
+  for (const b of blocks)
+    if (b.kind === 'circuit') for (const e of b.exercises) rows[e.id] = buildRows(e, b.rounds, workouts)
+  return {
+    id, workoutId, startedAt: now, pausedAt: null, pausedTotal: 0, lastSeen: now, blocks, rows,
+    rest: null, stopwatch: null, emoms: {},
+  }
+}
 
 export const pause = (s: ActiveSession, now: number): ActiveSession => (s.pausedAt ? s : { ...s, pausedAt: now })
 
@@ -45,90 +47,135 @@ export const resume = (s: ActiveSession, now: number): ActiveSession =>
 export const restoreAfterReload = (s: ActiveSession, now: number): ActiveSession =>
   !s.pausedAt && now - s.lastSeen > STALE_MS ? pause(s, s.lastSeen) : s
 
-export const currentExercise = (s: ActiveSession): Exercise | null => {
-  const b = s.blocks[s.pos.block]
-  return b?.kind === 'circuit' ? (b.exercises[s.pos.ex] ?? null) : null
+/* ── Таблица подходов ──────────────────────────────── */
+
+const circuits = (s: ActiveSession) => s.blocks.filter((b): b is CircuitBlock => b.kind === 'circuit')
+
+const setRows = (s: ActiveSession, exerciseId: string, fn: (rows: SessionRow[]) => SessionRow[]): ActiveSession => ({
+  ...s, rows: { ...s.rows, [exerciseId]: fn(s.rows[exerciseId] ?? []) },
+})
+
+export const patchRow = (s: ActiveSession, exerciseId: string, rowId: number, patch: Partial<SessionRow>): ActiveSession =>
+  setRows(s, exerciseId, (rows) => rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)))
+
+const roundRow = (rows: SessionRow[], round: number) => rows.filter((r) => r.kind === 'work')[round]
+
+/** Отдых после отмеченной строки: внутри суперсета его нет, после полного круга действует отдых блока. */
+export const restAfter = (s: ActiveSession, exerciseId: string, rowId: number): number => {
+  const block = circuits(s).find((b) => b.exercises.some((e) => e.id === exerciseId))
+  const rows = s.rows[exerciseId] ?? []
+  const i = rows.findIndex((r) => r.id === rowId)
+  if (!block || i < 0 || rows[i].kind === 'warmup') return 0
+  // Дроп-сет делается сразу после подхода.
+  if (rows[i + 1]?.kind === 'drop' && !rows[i + 1].done) return 0
+  const round = rows.slice(0, i + 1).filter((r) => r.kind === 'work').length - 1
+  const roundDone = block.exercises.every((e) => roundRow(s.rows[e.id] ?? [], round)?.done !== false)
+  return roundDone ? block.restSec : (block.exercises.find((e) => e.id === exerciseId)?.restSec ?? 0)
 }
 
-/** Следующая позиция и отдых перед ней. null = тренировка закончена. */
-export const nextStep = (blocks: Block[], pos: Position): { pos: Position; restSec: number } | null => {
-  const b = blocks[pos.block]
-  if (b.kind === 'circuit') {
-    if (pos.ex + 1 < b.exercises.length)
-      return { pos: { ...pos, ex: pos.ex + 1 }, restSec: b.exercises[pos.ex].restSec }
-    if (pos.round + 1 < b.rounds) return { pos: { ...pos, round: pos.round + 1, ex: 0 }, restSec: b.restSec }
+export const completeRow = (s: ActiveSession, exerciseId: string, rowId: number, now: number): ActiveSession => {
+  const stopped = s.stopwatch?.exerciseId === exerciseId && s.stopwatch.rowId === rowId ? stopStopwatch(s, now) : s
+  const next = patchRow(stopped, exerciseId, rowId, { done: true })
+  const sec = isComplete(next) ? 0 : restAfter(next, exerciseId, rowId)
+  return { ...next, rest: sec > 0 ? { endAt: activeMs(s, now) + sec * 1000, total: sec * 1000 } : null }
+}
+
+export const reopenRow = (s: ActiveSession, exerciseId: string, rowId: number): ActiveSession => ({
+  ...patchRow(s, exerciseId, rowId, { done: false, rir: null }), rest: null,
+})
+
+export const rateRow = (s: ActiveSession, exerciseId: string, rowId: number, rir: Rir) => patchRow(s, exerciseId, rowId, { rir })
+
+const half = (kg: number) => Math.round(kg) / 2
+
+/** Разминка встаёт перед рабочими подходами, дроп-сет — после последней строки, оба с половиной веса. */
+export const addRow = (s: ActiveSession, exerciseId: string, kind: SetKind): ActiveSession =>
+  setRows(s, exerciseId, (rows) => {
+    const id = Math.max(-1, ...rows.map((r) => r.id)) + 1
+    const sample = (kind === 'warmup' ? rows.find((r) => r.kind === 'work') : rows.at(-1)) ?? { weight: 0, value: 10 }
+    const weight = kind === 'work' ? sample.weight : half(sample.weight)
+    const row: SessionRow = { id, kind, weight, value: sample.value, rir: null, done: false }
+    if (kind !== 'warmup') return [...rows, row]
+    const at = rows.findIndex((r) => r.kind !== 'warmup')
+    return rows.toSpliced(at < 0 ? rows.length : at, 0, row)
+  })
+
+export const removeRow = (s: ActiveSession, exerciseId: string, rowId: number): ActiveSession => ({
+  ...setRows(s, exerciseId, (rows) => rows.filter((r) => r.id !== rowId)),
+  stopwatch: s.stopwatch?.exerciseId === exerciseId && s.stopwatch.rowId === rowId ? null : s.stopwatch,
+})
+
+/** Следующая неотмеченная строка в порядке суперсета: по кругам, внутри круга по упражнениям. */
+export const nextRow = (s: ActiveSession): { exerciseId: string; rowId: number } | null => {
+  for (const b of circuits(s)) {
+    const open = b.exercises.flatMap((e, order) => {
+      let round = -1
+      return (s.rows[e.id] ?? []).flatMap((r) => {
+        if (r.kind === 'work') round++
+        return r.done ? [] : [{ exerciseId: e.id, rowId: r.id, round, order }]
+      })
+    })
+    if (open.length) {
+      const { exerciseId, rowId } = open.sort((a, c) => a.round - c.round || a.order - c.order)[0]
+      return { exerciseId, rowId }
+    }
   }
-  if (pos.block + 1 >= blocks.length) return null
-  return { pos: { block: pos.block + 1, round: 0, ex: 0 }, restSec: b.kind === 'circuit' ? b.restSec : 60 }
+  return null
 }
 
-const advance = (s: ActiveSession, now: number): ActiveSession => {
-  const step = nextStep(s.blocks, s.pos)
-  const base = { ...s, stopwatch: { startAt: null, acc: 0 }, rest: null }
-  if (!step) return { ...base, phase: 'done' }
-  if (step.restSec <= 0) return { ...base, pos: step.pos, phase: 'work' }
-  const total = step.restSec * 1000
-  return { ...base, pos: step.pos, phase: 'rest', rest: { endAt: activeMs(s, now) + total, total } }
+export const sessionProgress = (s: ActiveSession) => {
+  const rows = Object.values(s.rows).flat().filter((r) => r.kind !== 'warmup')
+  const emoms = s.blocks.filter((b) => b.kind === 'emom')
+  return {
+    done: rows.filter((r) => r.done).length + emoms.filter((b) => s.emoms[b.id]?.closed).length,
+    total: rows.length + emoms.length,
+  }
 }
 
-export const logSet = (s: ActiveSession, value: number, now: number): ActiveSession =>
-  s.phase === 'work' && currentExercise(s)
-    ? advance({ ...s, sets: [...s.sets, { pos: s.pos, value, rir: null }] }, now)
-    : s
-
-/** Пропустить подход или закончить EMOM: идём дальше, ничего не записывая. */
-export const skipStep = (s: ActiveSession, now: number): ActiveSession => (s.phase === 'work' ? advance(s, now) : s)
-
-export const rateLastSet = (s: ActiveSession, rir: Rir): ActiveSession =>
-  s.sets.length ? { ...s, sets: s.sets.map((x, i) => (i === s.sets.length - 1 ? { ...x, rir } : x)) } : s
-
-export const undoLastSet = (s: ActiveSession): ActiveSession => {
-  const last = s.sets.at(-1)
-  return last
-    ? { ...s, sets: s.sets.slice(0, -1), pos: last.pos, phase: 'work', rest: null, stopwatch: { startAt: null, acc: 0 } }
-    : s
+export const isComplete = (s: ActiveSession) => {
+  const p = sessionProgress(s)
+  return p.done === p.total
 }
 
 /* ── Отдых ─────────────────────────────────────────── */
 
-export const restLeftMs = (s: ActiveSession, now: number) => 
+export const restLeftMs = (s: ActiveSession, now: number) =>
   s.rest ? Math.min(s.rest.total, Math.max(0, s.rest.endAt - activeMs(s, now))) : 0
 
 export const extendRest = (s: ActiveSession, sec: number): ActiveSession =>
   s.rest ? { ...s, rest: { endAt: s.rest.endAt + sec * 1000, total: s.rest.total + sec * 1000 } } : s
 
-export const endRest = (s: ActiveSession): ActiveSession =>
-  s.phase === 'rest' ? { ...s, phase: 'work', rest: null } : s
+export const endRest = (s: ActiveSession): ActiveSession => ({ ...s, rest: null })
 
 /* ── Секундомер ────────────────────────────────────── */
 
-export const stopwatchMs = (s: ActiveSession, now: number) =>
-  s.stopwatch.acc + (s.stopwatch.startAt === null ? 0 : Math.max(0, activeMs(s, now) - s.stopwatch.startAt))
+export const stopwatchSec = (s: ActiveSession, now: number) =>
+  s.stopwatch ? Math.max(0, Math.floor((activeMs(s, now) - s.stopwatch.startAt) / 1000)) : 0
 
-export const toggleStopwatch = (s: ActiveSession, now: number): ActiveSession => ({
-  ...s,
-  stopwatch:
-    s.stopwatch.startAt === null
-      ? { startAt: activeMs(s, now), acc: s.stopwatch.acc }
-      : { startAt: null, acc: stopwatchMs(s, now) },
+export const startStopwatch = (s: ActiveSession, exerciseId: string, rowId: number, now: number): ActiveSession => ({
+  ...s, rest: null, stopwatch: { exerciseId, rowId, startAt: activeMs(s, now) },
 })
 
-export const setStopwatch = (s: ActiveSession, sec: number): ActiveSession => ({
-  ...s,
-  stopwatch: { startAt: null, acc: sec * 1000 },
-})
+export const stopStopwatch = (s: ActiveSession, now: number): ActiveSession =>
+  s.stopwatch
+    ? { ...patchRow(s, s.stopwatch.exerciseId, s.stopwatch.rowId, { value: stopwatchSec(s, now) }), stopwatch: null }
+    : s
 
 /* ── EMOM ──────────────────────────────────────────── */
 
 export const emomState = (s: ActiveSession, blockId: string): EmomState =>
-  s.emoms[blockId] ?? { startAt: null, results: [] }
+  s.emoms[blockId] ?? { startAt: null, results: [], closed: false }
 
-export const startEmom = (s: ActiveSession, now: number): ActiveSession => {
-  const b = s.blocks[s.pos.block]
-  if (b.kind !== 'emom') return s
-  const state: EmomState = { startAt: activeMs(s, now), results: Array<MinuteResult>(b.minutes).fill(null) }
-  return { ...s, emoms: { ...s.emoms, [b.id]: state } }
+export const startEmom = (s: ActiveSession, blockId: string, now: number): ActiveSession => {
+  const b = s.blocks.find((x) => x.id === blockId)
+  if (b?.kind !== 'emom') return s
+  const state: EmomState = { startAt: activeMs(s, now), results: Array<MinuteResult>(b.minutes).fill(null), closed: false }
+  return { ...s, rest: null, emoms: { ...s.emoms, [b.id]: state } }
 }
+
+export const closeEmom = (s: ActiveSession, blockId: string): ActiveSession => ({
+  ...s, emoms: { ...s.emoms, [blockId]: { ...emomState(s, blockId), closed: true } },
+})
 
 export const emomClock = (s: ActiveSession, blockId: string, minutes: number, now: number) => {
   const { startAt } = emomState(s, blockId)
@@ -146,26 +193,39 @@ export const markMinute = (s: ActiveSession, blockId: string, minute: number, re
 
 /* ── Правка упражнения на ходу и завершение ────────── */
 
-export const mapSessionExercise = (s: ActiveSession, exerciseId: string, fn: (e: Exercise) => Exercise): ActiveSession => ({
-  ...s,
-  blocks: s.blocks.map((b) =>
-    b.kind === 'circuit' ? { ...b, exercises: b.exercises.map((e) => (e.id === exerciseId ? fn(e) : e)) } : b,
-  ),
-})
-
-export const setsOf = (s: ActiveSession, block: number, ex: number) =>
-  s.sets.filter((x) => x.pos.block === block && x.pos.ex === ex)
+/** Меняет вариант в снимке тренировки и заново заполняет строки. Начатое упражнение не трогает. */
+export const switchSessionVariant = (
+  s: ActiveSession, exerciseId: string, variantId: string, workouts: CompletedWorkout[],
+): ActiveSession => {
+  if (s.rows[exerciseId]?.some((r) => r.done)) return s
+  let rows = s.rows
+  const blocks = s.blocks.map((b) =>
+    b.kind === 'circuit'
+      ? {
+          ...b,
+          exercises: b.exercises.map((e) => {
+            if (e.id !== exerciseId) return e
+            const next = { ...e, variantId }
+            rows = { ...rows, [e.id]: buildRows(next, b.rounds, workouts) }
+            return next
+          }),
+        }
+      : b,
+  )
+  return { ...s, blocks, rows }
+}
 
 export const logExercise = (b: CircuitBlock, e: Exercise, sets: LoggedExercise['sets']): LoggedExercise => {
   const v = currentVariant(e)
   return {
-    exerciseId: e.id, family: e.family, variantId: v.id, name: v.name, type: v.type, weight: v.weight,
+    exerciseId: e.id, family: e.family, muscle: e.muscle, variantId: v.id, name: v.name, type: v.type, weight: v.weight,
     min: v.min, max: v.max, rounds: b.rounds, restSec: b.restSec, sets,
   }
 }
 
 export const isBlank = (s: ActiveSession) =>
-  s.sets.length === 0 && Object.values(s.emoms).every((e) => e.results.every((r) => r === null))
+  Object.values(s.rows).every((rows) => rows.every((r) => !r.done)) &&
+  Object.values(s.emoms).every((e) => e.results.every((r) => r === null))
 
 export const finishSession = (s: ActiveSession, now: number): CompletedWorkout => ({
   id: s.id,
@@ -174,12 +234,10 @@ export const finishSession = (s: ActiveSession, now: number): CompletedWorkout =
   startedAt: s.startedAt,
   finishedAt: now,
   durationSec: Math.round(activeMs(s, now) / 1000),
-  exercises: s.blocks.flatMap((b, bi) =>
-    b.kind === 'circuit'
-      ? b.exercises
-          .map((e, ei) => logExercise(b, e, setsOf(s, bi, ei).map(({ value, rir }) => ({ value, rir }))))
-          .filter((e) => e.sets.length > 0)
-      : [],
+  exercises: circuits(s).flatMap((b) =>
+    b.exercises
+      .map((e) => logExercise(b, e, (s.rows[e.id] ?? []).filter((r) => r.done).map(({ kind, weight, value, rir }) => ({ kind, weight, value, rir }))))
+      .filter((e) => e.sets.length > 0),
   ),
   emoms: s.blocks.flatMap((b) => {
     const st = s.emoms[b.id]

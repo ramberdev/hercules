@@ -1,17 +1,17 @@
 import { formatClock } from '../lib/date'
 import { num, unit, weightLabel } from '../lib/format'
-import { RIR_LABEL, workoutVolume } from '../lib/training'
+import { MUSCLE_LABEL, RIR_LABEL, workoutVolume } from '../lib/training'
 import type { CompletedWorkout, Rir } from '../types'
 import { Stat } from './ui'
 
-const RIR_TONE: Record<Rir, string> = { easy: 'text-acid', ok: 'text-cyan', fail: 'text-[#ff8be8]' }
+const RIR_TONE: Record<Rir, string> = { easy: 'text-green', ok: 'text-[#1a6f90]', fail: 'text-[#a8432a]' }
 
 export const VolumeStats = ({ workout: w }: { workout: CompletedWorkout }) => {
   const vol = workoutVolume(w)
   return (
     <div className="grid grid-cols-3 gap-3">
       <Stat label="длительность" value={formatClock(w.durationSec)} />
-      <Stat label="объём, кг" value={num(vol.kg, 0)} tone="text-cyan" />
+      <Stat label="тоннаж, кг" value={num(vol.kg, 0)} />
       <Stat label="повторы со своим весом" value={vol.bodyweightReps} />
     </div>
   )
@@ -23,11 +23,13 @@ export const WorkoutDetails = ({ workout: w }: { workout: CompletedWorkout }) =>
       <div key={e.exerciseId} className="py-3 first:pt-0 last:pb-0">
         <div className="flex justify-between gap-3">
           <span className="font-semibold">{e.name}</span>
-          <span className="shrink-0 text-sm text-dim">{weightLabel(e.weight)}</span>
+          <span className="shrink-0 text-sm text-dim">{MUSCLE_LABEL[e.muscle]}</span>
         </div>
         <ol className="mt-1.5 flex flex-wrap gap-2">
           {e.sets.map((s, i) => (
-            <li key={i} className="rounded-lg bg-white/5 px-2.5 py-1 text-sm">
+            <li key={i} className="rounded-full bg-bg px-3 py-1 text-sm">
+              {s.kind !== 'work' && <span className="mr-1 text-dim">{s.kind === 'warmup' ? 'разминка' : 'дроп'}</span>}
+              {s.weight > 0 && <span className="text-dim">{weightLabel(s.weight)} × </span>}
               <span className="font-semibold">{s.value}</span> <span className="text-dim">{unit(e.type)}</span>
               {s.rir && <span className={`ml-1.5 ${RIR_TONE[s.rir]}`}>{RIR_LABEL[s.rir]}</span>}
             </li>

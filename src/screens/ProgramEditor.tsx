@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Confirm, Field, Icon, NumberInput, Segmented } from '../components/ui'
+import { Confirm, Field, Icon, NumberInput, PageHeader, Segmented } from '../components/ui'
 import { range, unit, weightLabel } from '../lib/format'
 import { defaultProgram } from '../lib/program'
-import { currentVariant, mapBlock, mapExercise, moveExercise } from '../lib/training'
+import { currentVariant, mapBlock, mapExercise, moveExercise, MUSCLE_IDS, MUSCLE_LABEL } from '../lib/training'
 import { useStore } from '../store'
-import type { Block, CircuitBlock, EmomBlock, EmomTask, Exercise, ExerciseType, Program, Variant, WorkoutId } from '../types'
+import type { Block, CircuitBlock, EmomBlock, EmomTask, Exercise, ExerciseType, Muscle, Program, Variant, WorkoutId } from '../types'
 
 const uid = () => crypto.randomUUID()
 type Edit = (fn: (p: Program) => Program) => void
@@ -12,7 +12,7 @@ type Edit = (fn: (p: Program) => Program) => void
 const newExercise = (): Exercise => {
   const id = uid()
   const variant: Variant = { id: uid(), name: 'Новое упражнение', type: 'reps', weight: 19, min: 8, max: 12 }
-  return { id, family: id, restSec: 0, toReserve: false, ladder: [variant], variantId: variant.id }
+  return { id, family: id, muscle: 'legs', restSec: 0, toReserve: false, ladder: [variant], variantId: variant.id }
 }
 
 const TextInput = ({ value, label, onCommit }: { value: string; label: string; onCommit: (s: string) => void }) => {
@@ -34,11 +34,8 @@ export function ProgramEditor({ onBack }: { onBack: () => void }) {
 
   return (
     <>
-      <header className="flex items-center gap-3">
-        <button type="button" className="btn px-3" onClick={onBack} aria-label="Назад в настройки"><Icon name="back" /></button>
-        <h1 className="font-display text-2xl font-bold">Программа</h1>
-      </header>
-      <p className="text-sm text-dim">Изменения сохраняются сразу и действуют со следующей тренировки. Прошлые записи не меняются.</p>
+      <PageHeader title="Программа" onBack={onBack} />
+      <p className="px-3 text-sm text-dim">Изменения сохраняются сразу и действуют со следующей тренировки. Прошлые записи не меняются.</p>
       <Segmented label="Тренировка" value={tab} options={[['A', 'Тренировка A'], ['B', 'Тренировка B']]} onChange={setTab} />
       {data.program[tab].map((b) =>
         b.kind === 'circuit' ? <CircuitEditor key={b.id} block={b} tab={tab} edit={edit} /> : <EmomEditor key={b.id} block={b} edit={edit} />,
@@ -61,7 +58,7 @@ const CircuitEditor = ({ block, tab, edit }: { block: CircuitBlock; tab: Workout
   const patch = (p: Partial<CircuitBlock>) => edit((x) => mapBlock(x, block.id, (b) => ({ ...b, ...p }) as Block))
   const move = (id: string, dir: -1 | 1) => edit((p) => ({ ...p, [tab]: moveExercise(p[tab], id, dir) }))
   return (
-    <section className="glass p-4">
+    <section className="card p-4">
       <h2 className="h2 mb-3">{block.name}</h2>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Кругов"><NumberInput label={`${block.name}: кругов`} value={block.rounds} min={1} max={20} onCommit={(rounds) => patch({ rounds })} /></Field>
@@ -137,6 +134,11 @@ function ExerciseEditor({ ex, onChange, onDelete }: { ex: Exercise; onChange: (f
       </Field>
       <Field label="Название варианта"><TextInput key={v.id} label="Название варианта" value={v.name} onCommit={(name) => patch({ name })} /></Field>
       <Segmented label="Тип" value={v.type} options={TYPES} onChange={(type) => patch({ type })} />
+      <Field label="Мышцы, для статистики">
+        <select className="field" aria-label="Мышцы" value={ex.muscle} onChange={(e) => onChange((x) => ({ ...x, muscle: e.target.value as Muscle }))}>
+          {MUSCLE_IDS.map((m) => <option key={m} value={m}>{MUSCLE_LABEL[m]}</option>)}
+        </select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label={`От, ${u}`}><NumberInput label={`От, ${u}`} value={v.min} min={1} max={3600} onCommit={(min) => patch({ min, max: Math.max(min, v.max) })} /></Field>
         <Field label={`До, ${u}`}><NumberInput label={`До, ${u}`} value={v.max} min={v.min} max={3600} onCommit={(max) => patch({ max })} /></Field>
@@ -164,7 +166,7 @@ const EmomEditor = ({ block, edit }: { block: EmomBlock; edit: Edit }) => {
     const set = (id: string, p: Partial<EmomTask>) => patch({ [key]: tasks.map((t) => (t.id === id ? { ...t, ...p } : t)) })
     return (
       <div className="mt-4">
-        <h3 className="mb-2 text-sm text-cyan">{title}</h3>
+        <h3 className="mb-2 text-sm text-dim">{title}</h3>
         <div className="space-y-4">
           {tasks.map((t) => (
             <div key={t.id} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
@@ -182,7 +184,7 @@ const EmomEditor = ({ block, edit }: { block: EmomBlock; edit: Edit }) => {
     )
   }
   return (
-    <section className="glass p-4">
+    <section className="card p-4">
       <h2 className="h2 mb-3">{block.name}</h2>
       <Field label="Минут"><NumberInput label="EMOM: минут" value={block.minutes} min={1} max={60} onCommit={(minutes) => patch({ minutes })} /></Field>
       {side('odd', 'Нечётные минуты')}

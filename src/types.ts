@@ -1,6 +1,8 @@
 export type ExerciseType = 'reps' | 'reps_per_side' | 'time'
 export type WorkoutId = 'A' | 'B'
 export type Rir = 'easy' | 'ok' | 'fail'
+export type SetKind = 'work' | 'warmup' | 'drop'
+export type Muscle = 'legs' | 'glutes' | 'chest' | 'back' | 'shoulders' | 'arms' | 'core'
 
 /** Ступень лестницы сложности: полное описание того, что и как выполняется. */
 export interface Variant {
@@ -18,6 +20,7 @@ export interface Exercise {
   id: string
   /** общий ключ для рекордов: одно движение в A и B считается вместе */
   family: string
+  muscle: Muscle
   /** отдых после упражнения внутри круга, сек */
   restSec: number
   /** «до запаса 1–2» */
@@ -57,6 +60,8 @@ export type Block = CircuitBlock | EmomBlock
 export type Program = Record<WorkoutId, Block[]>
 
 export interface LoggedSet {
+  kind: SetKind
+  weight: number
   value: number
   rir: Rir | null
 }
@@ -65,6 +70,7 @@ export interface LoggedSet {
 export interface LoggedExercise {
   exerciseId: string
   family: string
+  muscle: Muscle
   variantId: string
   name: string
   type: ExerciseType
@@ -97,20 +103,17 @@ export interface CompletedWorkout {
   emoms: LoggedEmom[]
 }
 
-export interface Position {
-  block: number
-  round: number
-  ex: number
-}
-
-export interface SessionSet extends LoggedSet {
-  pos: Position
+/** Строка таблицы подходов в идущей тренировке. */
+export interface SessionRow extends LoggedSet {
+  id: number
+  done: boolean
 }
 
 export interface EmomState {
   /** активное время старта, мс; null = ещё не начат */
   startAt: number | null
   results: MinuteResult[]
+  closed: boolean
 }
 
 export interface ActiveSession {
@@ -122,14 +125,30 @@ export interface ActiveSession {
   pausedTotal: number
   lastSeen: number
   blocks: Block[]
-  pos: Position
-  phase: 'work' | 'rest' | 'done'
+  /** id упражнения → строки таблицы */
+  rows: Record<string, SessionRow[]>
   /** время окончания отдыха в «активных» мс, поэтому пауза замораживает его сама */
   rest: { endAt: number; total: number } | null
-  stopwatch: { startAt: number | null; acc: number }
-  sets: SessionSet[]
+  stopwatch: { exerciseId: string; rowId: number; startAt: number } | null
   emoms: Record<string, EmomState>
 }
+
+/** Ночь записывается на дату пробуждения. Время в формате ЧЧ:ММ. */
+export interface Sleep {
+  bed: string
+  wake: string
+  wakeups: number
+}
+
+export type ActivityKind = 'walk' | 'treadmill' | 'run' | 'bike' | 'swim' | 'football' | 'yoga' | 'other'
+export interface Activity {
+  id: string
+  date: string
+  kind: ActivityKind
+  minutes: number
+}
+
+export type MeasureId = 'neck' | 'chest' | 'biceps' | 'waist' | 'hips' | 'thigh' | 'calf'
 
 export interface Settings {
   /** 0 = воскресенье … 6 = суббота */
@@ -138,12 +157,15 @@ export interface Settings {
   stepsGoal: number
   startWeight: number
   loseKg: number
+  sleepGoalMin: number
+  activityGoalMin: number
+  waterGoalMl: number
   sound: boolean
   vibration: boolean
 }
 
 export interface AppData {
-  version: 1
+  version: 2
   program: Program
   settings: Settings
   workouts: CompletedWorkout[]
@@ -151,5 +173,11 @@ export interface AppData {
   weights: Record<string, number>
   /** дата → шаги */
   steps: Record<string, number>
+  /** обхват → дата → см */
+  measures: Record<MeasureId, Record<string, number>>
+  sleep: Record<string, Sleep>
+  activities: Activity[]
+  /** дата → мл */
+  water: Record<string, number>
   active: ActiveSession | null
 }

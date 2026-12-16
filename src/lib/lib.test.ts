@@ -3,11 +3,12 @@ import type { CompletedWorkout, Exercise, LoggedExercise, Rir, WorkoutId } from 
 import { addDays, dayNumber, formatClock, isDateKey, toKey, weekStart } from './date'
 import { plural, signed } from './format'
 import { defaultProgram } from './program'
+import * as H from './health'
 import * as S from './session'
 import { activeStreak, heatmap, nextTrainingDay, stepsStreak, weekSummary, weightPace, weightProgress, weightSeries } from './stats'
 import { defaultData, loadData, parseData, serialize, STORAGE_KEY } from './storage'
 import {
-  adviceFor, goalFor, isNewRecord, moveExercise, nextWorkoutId, personalRecords, recordsBroken, recordText, workoutVolume,
+  adviceFor, goalFor, isNewRecord, moveExercise, nextWorkoutId, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
 } from './training'
 
 const program = defaultProgram()
@@ -22,8 +23,8 @@ const find = (id: string): Exercise => {
 const squat = find('a-squat')
 
 const log = (values: number[], over: Partial<LoggedExercise> = {}, rir: Rir | null = null): LoggedExercise => ({
-  exerciseId: 'a-squat', family: 'squat', variantId: 'squat-goblet', name: 'Гоблет-присед', type: 'reps', weight: 19,
-  min: 12, max: 20, rounds: values.length, restSec: 60, sets: values.map((value) => ({ value, rir })), ...over,
+  exerciseId: 'a-squat', family: 'squat', muscle: 'legs', variantId: 'squat-goblet', name: 'Гоблет-присед', type: 'reps', weight: 19,
+  min: 12, max: 20, rounds: values.length, restSec: 60, sets: values.map((value) => ({ kind: 'work' as const, weight: over.weight ?? 19, value, rir })), ...over,
 })
 let clock = 0
 const workout = (date: string, exercises: LoggedExercise[] = [], workoutId: WorkoutId = 'A'): CompletedWorkout => ({
@@ -164,15 +165,19 @@ describe('рекорды', () => {
   })
   it('сравнивает с историей и текущей тренировкой', () => {
     const e = log([])
-    expect(isNewRecord(h, e, 19, 0)).toBe(false)
-    expect(isNewRecord(h, e, 20, 0)).toBe(true)
-    expect(isNewRecord(h, e, 20, 20)).toBe(false)
-    expect(isNewRecord([], e, 20, 0)).toBe(false)
+    expect(isNewRecord(h, e, 19, 19, 0)).toBe(false)
+    expect(isNewRecord(h, e, 19, 20, 0)).toBe(true)
+    expect(isNewRecord(h, e, 19, 20, 20)).toBe(false)
+    expect(isNewRecord([], e, 19, 20, 0)).toBe(false)
+    // другой вес — новая точка отсчёта
+    expect(isNewRecord(h, e, 24, 20, 0)).toBe(false)
   })
   it('пишет по-русски', () => {
     expect(recordText('pushup', 'Отжимания от пола', 'reps', 25)).toBe('25 отжиманий')
     expect(recordText('lunge', '', 'reps_per_side', 9)).toBe('9 выпадов на сторону')
     expect(recordText('x', 'Планка', 'time', 70)).toBe('70 с — Планка')
+    expect(recordDetail('pushup', 'Отжимания от пола', 'reps')).toBe('Отжимания от пола')
+    expect(recordDetail('rdl', 'Румынская тяга', 'reps')).toBeNull()
   })
 })
 
@@ -233,19 +238,42 @@ describe('вес', () => {
 })
 
 describe('ход тренировки', () => {
-  const start = () => S.startSession(program, 'A', 0, 's')
+  const start = (ws: CompletedWorkout[] = []) => S.startSession(program, 'A', ws, 0, 's')
+  const doNext = (s: ReturnType<typeof start>, now = 0) => {
+    const n = S.nextRow(s)!
+    return S.completeRow(s, n.exerciseId, n.rowId, now)
+  }
+  it('заполняет строки весом и целью для каждого подхода', () => {
+    expect(start().rows['a-squat'].map((r) => r.value)).toEqual([12, 12, 12, 12])
+    const last = log([15, 14, 13, 12])
+    last.sets[1].weight = 24
+    const rows = start([workout('2026-12-01', [last])]).rows['a-squat']
+    expect(rows.map((r) => [r.weight, r.value])).toEqual([[19, 16], [24, 15], [19, 14], [19, 13]])
+  })
   it('суперсет идёт без отдыха, после пары 60 секунд', () => {
-    let s = S.logSet(start(), 15, 10_000)
-    expect(s).toMatchObject({ phase: 'work', pos: { block: 0, round: 0, ex: 1 } })
-    s = S.logSet(s, 10, 20_000)
-    expect(s).toMatchObject({ phase: 'rest', pos: { block: 0, round: 1, ex: 0 } })
+    let s = doNext(start(), 10_000)
+    expect(s.rest).toBeNull()
+    expect(S.nextRow(s)).toEqual({ exerciseId: 'a-pushup', rowId: 0 })
+    s = doNext(s, 20_000)
     expect(S.restLeftMs(s, 50_000)).toBe(30_000)
+    expect(S.restLeftMs(s, 19_900)).toBe(60_000)
     expect(S.restLeftMs(S.extendRest(s, 15), 50_000)).toBe(45_000)
-    expect(S.endRest(s).phase).toBe('work')
+    expect(S.nextRow(s)).toEqual({ exerciseId: 'a-squat', rowId: 1 })
+    expect(S.endRest(s).rest).toBeNull()
+  })
+  it('перед дроп-сетом и после разминки отдыха нет', () => {
+    let s = S.addRow(S.addRow(start(), 'a-carry', 'warmup'), 'a-carry', 'drop')
+    expect(s.rows['a-carry'].map((r) => [r.kind, r.weight])).toEqual([['warmup', 19], ['work', 38], ['work', 38], ['work', 38], ['drop', 19]])
+    s = S.completeRow(s, 'a-carry', s.rows['a-carry'][0].id, 0)
+    expect(s.rest).toBeNull()
+    for (const id of ['a-swing', 'a-thruster']) for (const r of s.rows[id]) s = S.completeRow(s, id, r.id, 0)
+    s = S.completeRow(s, 'a-carry', 2, 0)
+    expect(s.rest).toBeNull()
+    s = S.completeRow(s, 'a-carry', s.rows['a-carry'].at(-1)!.id, 0)
+    expect(s.rest?.total).toBe(90_000)
   })
   it('пауза замораживает все таймеры', () => {
-    let s = S.logSet(S.logSet(start(), 15, 0), 10, 0)
-    s = S.pause(s, 20_000)
+    let s = S.pause(doNext(doNext(start())), 20_000)
     expect(S.restLeftMs(s, 500_000)).toBe(40_000)
     s = S.resume(s, 500_000)
     expect(S.restLeftMs(s, 510_000)).toBe(30_000)
@@ -255,55 +283,120 @@ describe('ход тренировки', () => {
     expect(S.restoreAfterReload(start(), 60_000).pausedAt).toBeNull()
     expect(S.restoreAfterReload({ ...start(), lastSeen: 5000 }, 3_600_000).pausedAt).toBe(5000)
   })
-  it('отменяет последний подход', () => {
-    const s = S.logSet(S.logSet(start(), 15, 0), 10, 0)
-    expect(S.undoLastSet(s)).toMatchObject({ phase: 'work', pos: { block: 0, round: 0, ex: 1 }, sets: [{ value: 15 }] })
+  it('снимает отметку вместе с отдыхом и оценкой', () => {
+    let s = doNext(doNext(start()))
+    s = S.reopenRow(S.rateRow(s, 'a-pushup', 0, 'easy'), 'a-pushup', 0)
+    expect(s.rest).toBeNull()
+    expect(s.rows['a-pushup'][0]).toMatchObject({ done: false, rir: null })
   })
   it('проходит тренировку A до конца: 4×2 + 3×2 + 3×3 подходов', () => {
     let s = start()
     let n = 0
-    while (s.phase !== 'done') {
-      s = S.rateLastSet(S.endRest(S.logSet(s, 10, n * 1000)), 'ok')
+    while (S.nextRow(s)) {
+      const at = S.nextRow(s)!
+      s = S.rateRow(S.completeRow(s, at.exerciseId, at.rowId, n * 1000), at.exerciseId, at.rowId, 'ok')
       if (++n > 100) throw new Error('зациклилось')
     }
     expect(n).toBe(23)
+    expect(S.isComplete(s)).toBe(true)
+    expect(s.rest).toBeNull()
     const w = S.finishSession(s, 100_000)
     expect(w.exercises.map((e) => e.sets.length)).toEqual([4, 4, 3, 3, 3, 3, 3])
-    expect(w.exercises[0].sets[0]).toEqual({ value: 10, rir: 'ok' })
+    expect(w.exercises[0].sets[0]).toEqual({ kind: 'work', weight: 19, value: 12, rir: 'ok' })
     expect(w.durationSec).toBe(100)
   })
-  it('секундомер накапливает время и не идёт на паузе', () => {
-    let s = S.toggleStopwatch(start(), 1000)
+  it('сохраняет только отмеченные подходы', () => {
+    const w = S.finishSession(doNext(start()), 0)
+    expect(w.exercises).toHaveLength(1)
+    expect(w.exercises[0].sets).toHaveLength(1)
+  })
+  it('секундомер не идёт на паузе, отметка подхода его останавливает', () => {
+    let s = S.startStopwatch(start(), 'a-carry', 0, 1000)
     s = S.resume(S.pause(s, 5000), 50_000)
-    expect(S.stopwatchMs(s, 51_000)).toBe(5000)
-    s = S.toggleStopwatch(s, 51_000)
-    expect(S.stopwatchMs(s, 99_000)).toBe(5000)
+    expect(S.stopwatchSec(s, 51_000)).toBe(5)
+    s = S.completeRow(s, 'a-carry', 0, 60_000)
+    expect(s.rows['a-carry'][0]).toMatchObject({ value: 14, done: true })
+    expect(s.stopwatch).toBeNull()
   })
   it('EMOM отсчитывает минуты и сохраняет отметки', () => {
-    let s = S.startSession(program, 'B', 0, 's')
-    s = { ...s, pos: { block: 2, round: 0, ex: 0 } }
+    let s = S.startSession(program, 'B', [], 0, 's')
     expect(S.emomClock(s, 'b3', 10, 0).status).toBe('ready')
-    s = S.startEmom(s, 1000)
-    expect(S.emomClock(s, 'b3', 10, 1000)).toEqual({ status: 'running', minute: 0, secondsLeft: 60 })
+    s = S.startEmom(s, 'b3', 1000)
+    expect(S.emomClock(s, 'b3', 10, 800)).toEqual({ status: 'running', minute: 0, secondsLeft: 60 })
     expect(S.emomClock(s, 'b3', 10, 61_000)).toEqual({ status: 'running', minute: 1, secondsLeft: 60 })
     expect(S.emomClock(s, 'b3', 10, 60_500).secondsLeft).toBe(1)
-    expect(S.emomClock(s, 'b3', 10, 800)).toEqual({ status: 'running', minute: 0, secondsLeft: 60 })
     expect(S.emomClock(s, 'b3', 10, 601_000).status).toBe('over')
-    s = S.markMinute(s, 'b3', 1, 'done')
-    expect(S.skipStep(s, 700_000).phase).toBe('done')
+    s = S.closeEmom(S.markMinute(s, 'b3', 1, 'done'), 'b3')
+    expect(S.sessionProgress(s)).toEqual({ done: 1, total: 15 })
     expect(S.finishSession(s, 700_000).emoms[0].results[1]).toBe('done')
+  })
+  it('смена варианта перезаполняет строки, но не трогает начатое', () => {
+    const s = S.switchSessionVariant(start(), 'a-squat', 'squat-double', [])
+    expect(s.rows['a-squat'][0]).toMatchObject({ weight: 38, value: 10 })
+    const begun = doNext(start())
+    expect(S.switchSessionVariant(begun, 'a-squat', 'squat-double', [])).toBe(begun)
   })
   it('пропускает пустые блоки', () => {
     const p = defaultProgram()
     if (p.A[0].kind === 'circuit') p.A[0].exercises = []
-    expect(S.startSession(p, 'A', 0, 's').blocks).toHaveLength(2)
+    expect(S.startSession(p, 'A', [], 0, 's').blocks).toHaveLength(2)
     expect(S.hasContent([p.A[0]])).toBe(false)
   })
   it('история не меняется от правок программы', () => {
     const p = defaultProgram()
-    const w = S.finishSession(S.logSet(S.startSession(p, 'A', 0, 's'), 12, 0), 0)
+    const w = S.finishSession(doNext(S.startSession(p, 'A', [], 0, 's')), 0)
     if (p.A[0].kind === 'circuit') Object.assign(p.A[0].exercises[0].ladder[0], { name: 'X', weight: 99 })
     expect(w.exercises[0]).toMatchObject({ name: 'Гоблет-присед', weight: 19 })
+  })
+})
+
+describe('разминка и мышцы', () => {
+  it('разминка не попадает в тоннаж, рекорды и подходы по мышцам', () => {
+    const l = log([30, 15])
+    l.sets[0].kind = 'warmup'
+    const w = workout('2026-12-01', [l])
+    expect(workoutVolume(w).kg).toBe(19 * 15)
+    expect(personalRecords([w])).toMatchObject([{ value: 15 }])
+    expect(setsByMuscle([w])).toMatchObject({ legs: 1, back: 0 })
+  })
+})
+
+describe('сон', () => {
+  const night = (bed: string, wake: string, wakeups = 0) => ({ bed, wake, wakeups })
+  it('считает через полночь', () => {
+    expect(H.sleepMinutes(night('23:30', '07:00'))).toBe(450)
+    expect(H.sleepMinutes(night('00:30', '08:00'))).toBe(450)
+    expect(H.formatMinutes(450)).toBe('7 ч 30 мин')
+  })
+  it('режим не ломается на полуночи', () => {
+    const s = H.sleepScore({ '2026-12-16': night('23:50', '08:00'), '2026-12-17': night('00:10', '08:10') }, '2026-12-17', 480)
+    expect(s?.total).toBe(100)
+    expect(s?.parts).toHaveLength(3)
+  })
+  it('снижает балл за недосып и пробуждения', () => {
+    const s = H.sleepScore({ '2026-12-17': night('02:00', '08:00', 2) }, '2026-12-17', 480)
+    expect(s?.parts).toHaveLength(2)
+    expect(s?.total).toBe(Math.round(((0.5 * 50 + 0.6 * 20) / 70) * 100))
+    expect(H.sleepScore({}, '2026-12-17', 480)).toBeNull()
+  })
+  it('банк сна складывает записанные ночи недели', () => {
+    const d = { '2026-12-17': night('00:00', '07:00'), '2026-12-16': night('23:00', '08:00'), '2026-12-01': night('00:00', '01:00') }
+    expect(H.sleepBank(d, '2026-12-17', 480)).toBe(0)
+  })
+})
+
+describe('активность и период', () => {
+  it('не считает прогулку дважды вместе с её шагами', () => {
+    const d = { ...defaultData(), weights: { '2026-12-01': 100 }, steps: { '2026-12-17': 10_000 } }
+    d.activities = [{ id: '1', date: '2026-12-17', kind: 'walk' as const, minutes: 60 }, { id: '2', date: '2026-12-17', kind: 'bike' as const, minutes: 30 }]
+    expect(H.dayActivity(d, '2026-12-17')).toMatchObject({ minutes: 90, kcal: 500 + 350 })
+  })
+  it('сравнивает период с предыдущим', () => {
+    const d = { ...defaultData(), workouts: [workout('2026-12-08', [log([10])]), workout('2026-12-16', [log([20])])], steps: { '2026-12-08': 5000, '2026-12-16': 10_000 } }
+    expect(H.periodStats(d, '2026-12-17', 7)).toMatchObject({ planned: 3, avgSteps: 10_000, tonnage: 380, from: '2026-12-11' })
+    const titles = H.insights(d, '2026-12-17', 7).map((i) => i.title)
+    expect(titles).toEqual(['Шагов достаточно', 'Тоннаж растёт', 'Тренировок меньше плана'])
+    expect(H.insights(defaultData(), '2026-12-17', 7)).toEqual([])
   })
 })
 
@@ -319,8 +412,34 @@ describe('порядок упражнений', () => {
 describe('хранение', () => {
   it('экспорт и импорт возвращают те же данные, включая незавершённую тренировку', () => {
     const d = { ...defaultData(), weights: { '2026-12-01': 119.5 }, steps: { '2026-12-01': 8000 }, workouts: [workout('2026-12-01', [log([12], {}, 'ok')])] }
-    d.active = S.startEmom({ ...S.startSession(program, 'B', 5, 's'), pos: { block: 2, round: 0, ex: 0 } }, 10)
-    expect(parseData(serialize(d))).toEqual({ ok: true, data: d })
+    d.active = S.startEmom(S.startSession(program, 'B', [], 5, 's'), 'b3', 10)
+    expect(parseData(serialize(d))).toEqual({ ok: true, data: d, photos: [] })
+  })
+  it('переносит данные первой версии вместе с незаконченной тренировкой', () => {
+    const v1 = JSON.parse(serialize(defaultData()))
+    v1.version = 1
+    for (const k of ['measures', 'sleep', 'activities', 'water']) delete v1[k]
+    for (const k of ['sleepGoalMin', 'activityGoalMin', 'waterGoalMl']) delete v1.settings[k]
+    for (const b of [...v1.program.A, ...v1.program.B]) for (const e of b.exercises ?? []) delete e.muscle
+    const { muscle: _m, ...old } = log([15, 14], {}, 'easy')
+    v1.workouts = [{ ...workout('2026-12-01'), exercises: [{ ...old, sets: [{ value: 15, rir: 'easy' }] }] }]
+    v1.active = {
+      id: 'x', workoutId: 'A', startedAt: 1, pausedAt: 5, pausedTotal: 0, lastSeen: 5, blocks: v1.program.A,
+      pos: { block: 0, round: 0, ex: 1 }, phase: 'work', rest: null, stopwatch: { startAt: null, acc: 0 },
+      sets: [{ pos: { block: 0, round: 0, ex: 0 }, value: 17, rir: 'ok' }], emoms: {},
+    }
+    const res = parseData(JSON.stringify(v1))
+    if (!res.ok) throw new Error(res.error)
+    expect(res.data.version).toBe(2)
+    expect(res.data.workouts[0].exercises[0]).toMatchObject({ muscle: 'legs', sets: [{ kind: 'work', weight: 19, value: 15, rir: 'easy' }] })
+    expect(res.data.active?.rows['a-squat'][0]).toMatchObject({ value: 17, done: true, rir: 'ok' })
+    expect(S.nextRow(res.data.active!)).toEqual({ exerciseId: 'a-pushup', rowId: 0 })
+  })
+  it('отделяет фото от остальных данных', () => {
+    const photos = [{ date: '2026-12-01', src: 'data:image/jpeg;base64,AAAA' }]
+    const res = parseData(JSON.stringify({ ...defaultData(), photos }))
+    expect(res).toEqual({ ok: true, data: defaultData(), photos })
+    expect(parseData(JSON.stringify({ ...defaultData(), photos: [{ date: '2026-12-01', src: 'https://x.y/z.jpg' }] })).ok).toBe(false)
   })
   it('отклоняет чужие и повреждённые файлы', () => {
     expect(parseData('{').ok).toBe(false)

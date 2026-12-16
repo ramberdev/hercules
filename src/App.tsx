@@ -1,82 +1,129 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Toasts } from './components/Celebration'
+import { Sheet } from './components/Sheets'
 import { Icon, type IconName } from './components/ui'
+import { useToday } from './lib/hooks'
 import { hasContent, resume, startSession } from './lib/session'
-import { HistoryScreen } from './screens/History'
-import { ProgressScreen } from './screens/Progress'
+import { nextWorkoutId } from './lib/training'
+import { NavContext, type Nav, type Page, type SheetKind, type Tab } from './nav'
+import { BodyScreen } from './screens/Body'
+import { HomeScreen } from './screens/Home'
+import { JournalScreen } from './screens/Journal'
+import { ProgramEditor } from './screens/ProgramEditor'
 import { SettingsScreen } from './screens/Settings'
+import { StatsScreen } from './screens/Stats'
 import { Summary } from './screens/Summary'
-import { TodayScreen } from './screens/Today'
 import { Workout } from './screens/Workout'
 import { useStore } from './store'
-import type { WorkoutId } from './types'
 
-const TABS = [
-  ['today', 'Сегодня', 'bolt'],
-  ['progress', 'Прогресс', 'chart'],
-  ['history', 'История', 'list'],
-  ['settings', 'Настройки', 'gear'],
-] as const satisfies [string, string, IconName][]
-type Tab = (typeof TABS)[number][0]
+const TABS: [Tab, string, IconName][] = [['home', 'Главная', 'home'], ['stats', 'Статистика', 'stats'], ['body', 'Тело', 'body']]
+const MENU: [SheetKind | 'workout', string, IconName][] = [
+  ['activity', 'Активность', 'flame'], ['measure', 'Вес и замеры', 'ruler'], ['workout', 'Тренировка', 'dumbbell'], ['sleep', 'Сон', 'moon'], ['steps', 'Шаги', 'steps'], ['water', 'Вода', 'drop'],
+]
 
 export function App() {
   const { data, update, notify } = useStore()
-  const [tab, setTab] = useState<Tab>('today')
+  const today = useToday()
+  const [tab, setTab] = useState<Tab>('home')
+  const [pages, setPages] = useState<Page[]>([])
+  const [sheet, setSheet] = useState<{ kind: SheetKind; date: string } | null>(null)
+  const [menu, setMenu] = useState(false)
   // После перезагрузки посреди подхода сразу возвращаемся в тренировку.
   const [training, setTraining] = useState(() => data.active !== null && data.active.pausedAt === null)
   const [summaryId, setSummaryId] = useState<string | null>(null)
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW()
 
-  const summary = data.workouts.find((w) => w.id === summaryId)
-  const overlay = (training && data.active) || summary
+  const nav = useMemo<Nav>(() => ({
+    openSheet: (kind, date) => setSheet({ kind, date: date ?? today }),
+    openPage: (page) => {
+      setPages((p) => [...p, page])
+      window.scrollTo(0, 0)
+    },
+    startWorkout: (id) => {
+      if (!hasContent(data.program[id])) {
+        notify(`В тренировке ${id} нет упражнений`, 'error', 'Добавь их в программе')
+        return
+      }
+      update((d) => ({ ...d, active: startSession(d.program, id, d.workouts, Date.now(), crypto.randomUUID()) }))
+      setTraining(true)
+    },
+    resumeWorkout: () => {
+      update((d) => (d.active ? { ...d, active: resume(d.active, Date.now()) } : d))
+      setTraining(true)
+    },
+  }), [data.program, notify, today, update])
 
-  const start = (id: WorkoutId) => {
-    if (!hasContent(data.program[id])) {
-      notify(`В тренировке ${id} нет упражнений`, 'error', 'Добавь их в настройках программы')
-      return
-    }
-    update((d) => ({ ...d, active: startSession(d.program, id, Date.now(), crypto.randomUUID()) }))
-    setTraining(true)
-  }
-  const proceed = () => {
-    update((d) => (d.active ? { ...d, active: resume(d.active, Date.now()) } : d))
-    setTraining(true)
+  const back = () => {
+    setPages((p) => p.slice(0, -1))
+    window.scrollTo(0, 0)
   }
   const go = (t: Tab) => {
     setTab(t)
+    setPages([])
     window.scrollTo(0, 0)
   }
 
+  const page = pages.at(-1)
+  const summary = data.workouts.find((w) => w.id === summaryId)
+  const overlay = (training && data.active) || summary
+
   return (
-    <>
-      <div inert={!!overlay}>
-        <main className="mx-auto max-w-[480px] space-y-4 px-4 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
+    <NavContext value={nav}>
+      <div inert={!!overlay || menu}>
+        <main className="mx-auto max-w-[480px] space-y-4 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+10rem)]">
           {needRefresh && (
-            <div className="glass flex items-center justify-between gap-3 p-3">
+            <div className="card flex items-center justify-between gap-3 p-3 pl-4">
               <span>Доступна новая версия</span>
-              <button type="button" className="btn btn-on" onClick={() => void updateServiceWorker(true)}>Обновить</button>
+              <button type="button" className="btn btn-main" onClick={() => void updateServiceWorker(true)}>Обновить</button>
             </div>
           )}
-          {tab === 'today' && <TodayScreen onStart={start} onResume={proceed} />}
-          {tab === 'progress' && <ProgressScreen />}
-          {tab === 'history' && <HistoryScreen />}
-          {tab === 'settings' && <SettingsScreen />}
+          {page === 'journal' ? <JournalScreen onBack={back} />
+            : page === 'settings' ? <SettingsScreen onBack={back} />
+            : page === 'program' ? <ProgramEditor onBack={back} />
+            : tab === 'home' ? <HomeScreen />
+            : tab === 'stats' ? <StatsScreen />
+            : <BodyScreen />}
         </main>
-        <nav aria-label="Разделы" className="fixed inset-x-0 bottom-0 z-30 border-t border-cyan/15 bg-void/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg">
-          <div className="mx-auto grid max-w-[480px] grid-cols-4">
-            {TABS.map(([id, label, icon]) => (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px] px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+          {!page && (
+            <div className="mb-2 flex justify-end">
+              <button type="button" className="float pointer-events-auto grid size-14 place-items-center rounded-full" onClick={() => setMenu(true)} aria-label="Добавить запись"><Icon name="plus" size={26} /></button>
+            </div>
+          )}
+          <nav aria-label="Разделы" className="float pointer-events-auto grid grid-cols-3 rounded-full p-1">
+            {TABS.map(([id, label, icon]) => {
+              const on = tab === id && !page
+              return (
+                <button key={id} type="button" onClick={() => go(id)} aria-current={on ? 'page' : undefined} className={`flex h-14 flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors ${on ? 'bg-sage text-ink' : 'text-dim'}`}>
+                  <Icon name={icon} size={23} />{label}
+                </button>
+              )
+            })}
+          </nav>
+        </div>
+      </div>
+
+      {menu && (
+        <div className="fixed inset-0 z-40 bg-bg/85 backdrop-blur-xl" role="dialog" aria-modal="true" aria-label="Добавить" onClick={() => setMenu(false)} onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
+          <div className="card-in mx-auto flex h-full max-w-[480px] flex-col items-end justify-end gap-3 px-4 pb-[calc(env(safe-area-inset-bottom)+5.25rem)]">
+            {MENU.map(([kind, label, icon], i) => (
               <button
-                key={id} type="button" onClick={() => go(id)} aria-current={tab === id ? 'page' : undefined}
-                className={`flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors ${tab === id ? 'glow-cyan' : 'text-dim'}`}
+                key={kind} type="button" autoFocus={i === 0} className="flex items-center gap-4 text-lg font-medium"
+                onClick={() => {
+                  if (kind !== 'workout') nav.openSheet(kind)
+                  else if (data.active) nav.resumeWorkout()
+                  else nav.startWorkout(nextWorkoutId(data.workouts))
+                }}
               >
-                <Icon name={icon} size={24} />
-                {label}
+                {label}<span className="float grid size-14 place-items-center rounded-full"><Icon name={icon} size={24} /></span>
               </button>
             ))}
+            <button type="button" className="float grid size-14 place-items-center rounded-full" aria-label="Закрыть меню"><Icon name="close" size={24} /></button>
           </div>
-        </nav>
-      </div>
+        </div>
+      )}
+      {sheet && <Sheet kind={sheet.kind} date={sheet.date} onClose={() => setSheet(null)} />}
       {training && data.active && (
         <Workout
           session={data.active}
@@ -88,15 +135,9 @@ export function App() {
         />
       )}
       {summary && !(training && data.active) && (
-        <Summary
-          workout={summary}
-          onClose={() => {
-            setSummaryId(null)
-            go('today')
-          }}
-        />
+        <Summary workout={summary} onClose={() => { setSummaryId(null); go('home') }} />
       )}
       <Toasts />
-    </>
+    </NavContext>
   )
 }
