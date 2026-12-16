@@ -36,7 +36,7 @@ export const Toasts = () => {
   return (
     <>
       {toast?.tone === 'record' && <Confetti key={toast.id} />}
-      <div role="status" className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[70] mx-auto max-w-[480px] px-4">
+      <div role="status" className="pointer-events-none fixed inset-x-0 top-[calc(var(--safe-t)+0.5rem)] z-[70] mx-auto max-w-[480px] px-4">
         {toast && (
           <div key={toast.id} className={`toast-in rounded-3xl px-4 py-3 text-center ${tone[toast.tone]}`}>
             <div className={`font-semibold ${toast.tone === 'record' ? 'text-lg' : ''}`}>{toast.text}</div>

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useLeave } from '../lib/motion'
+import { useBack } from '../lib/telegram'
 
 /* ── Иконки ────────────────────────────────────────── */
 const PATHS = {
@@ -235,6 +236,7 @@ export const Modal = ({ title, onClose, children }: { title: string; onClose: ()
   const id = useId()
   // До закрытия: копию для ухода можно снять только с открытого окна.
   useLeave(ref, 'sheet')
+  useBack(onClose)
   // Раньше эффектов содержимого: барабаны могут прокрутиться только в уже открытом окне.
   useLayoutEffect(() => {
     const d = ref.current
@@ -252,7 +254,7 @@ export const Modal = ({ title, onClose, children }: { title: string; onClose: ()
       onClick={(e) => e.target === ref.current && onClose()}
       className="sheet-in glass-sheet mx-auto mt-auto mb-2 max-h-[92dvh] w-[calc(100%-1rem)] max-w-[464px] overflow-y-auto rounded-[2.25rem] p-0 text-ink"
     >
-      <div className="px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="px-4 pt-4 pb-[calc(var(--safe-b)+0.75rem)]">
         <header className="mb-3 flex items-center justify-between gap-3">
           <h2 id={id} className="pl-1 text-xl font-bold tracking-tight">{title}</h2>
           <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={20} /></button>

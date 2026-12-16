@@ -8,6 +8,7 @@ import { signal, type Signal } from '../lib/feedback'
 import { num, plural, range, unit, weightLabel } from '../lib/format'
 import { useNow, useWakeLock } from '../lib/hooks'
 import { scrollBehavior, useLeave } from '../lib/motion'
+import { useBack } from '../lib/telegram'
 import * as S from '../lib/session'
 import {
   currentVariant, emomTasksAt, goalFor, isNewRecord, lastLog, recordDetail, recordKey, recordText, RIR_LABEL, sameVariantLogs, workSets, type Goal,
@@ -121,6 +122,11 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
     update((d) => ({ ...d, active: null, workouts: d.workouts.some((w) => w.id === done.id) ? d.workouts : [...d.workouts, done] }))
     onFinished(done.id)
   }
+  const leave = () => {
+    change(S.pause)
+    onExit()
+  }
+  useBack(leave)
   const discard = () => {
     update((d) => ({ ...d, active: null }))
     onExit()
@@ -129,9 +135,9 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
   return (
     <div ref={root} className="screen-in fixed inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg" role="dialog" aria-modal="true" aria-label={s.name}>
       <div className="mx-auto flex min-h-full max-w-[480px] flex-col px-4">
-        <header className="sticky top-0 z-20 -mx-4 bg-bg/80 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-xl">
+        <header className="sticky top-0 z-20 -mx-4 bg-bg/80 px-4 pt-[calc(var(--safe-t)+0.75rem)] pb-3 backdrop-blur-xl">
           <div className="grid grid-cols-[3rem_1fr_3rem] items-center gap-3">
-            <button type="button" className="btn btn-icon" onClick={() => { change(S.pause); onExit() }} aria-label="Выйти, тренировка останется на паузе"><Icon name="back" /></button>
+            <button type="button" className="btn btn-icon" onClick={leave} aria-label="Выйти, тренировка останется на паузе"><Icon name="back" /></button>
             <div className="min-w-0 text-center">
               <div className="big text-2xl leading-none">{formatClock(S.activeMs(s, now) / 1000)}</div>
               <div className="mt-1 truncate text-sm text-dim">{s.name}</div>
@@ -150,7 +156,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
             <button type="button" className="btn w-full" onClick={onExit}>Выйти и вернуться позже</button>
           </div>
         ) : emom ? (
-          <div className="flex flex-1 flex-col pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+          <div className="flex flex-1 flex-col pb-[calc(var(--safe-b)+1rem)]">
             <Emom key={emom.id} session={s} block={emom} now={now} change={change} play={play} onBack={() => setEmomId(null)} />
           </div>
         ) : (
@@ -169,7 +175,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
               ))}
             </div>
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px]">
-              <div className="glass-sheet pointer-events-auto space-y-3 rounded-t-[2.25rem] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+              <div className="glass-sheet pointer-events-auto space-y-3 rounded-t-[2.25rem] px-4 pt-4 pb-[calc(var(--safe-b)+1rem)]">
                 {rating && <RatePanel session={s} target={rating} onRate={(r) => { change((a) => S.rateRow(a, rating.exerciseId, rating.rowId, r)); setRating(null) }} />}
                 {s.rest ? (
                   <div className="flex items-center gap-3">

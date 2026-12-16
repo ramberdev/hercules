@@ -5,6 +5,7 @@ import { Sheet } from './components/Sheets'
 import { Icon, SlidingPill, type IconName } from './components/ui'
 import { useToday } from './lib/hooks'
 import { useLeave } from './lib/motion'
+import { useBack } from './lib/telegram'
 import { applyTheme } from './lib/theme'
 import { hasContent, resume, startSession } from './lib/session'
 import { NavContext, type Nav, type Page, type Section, type SheetKind, type Tab } from './nav'
@@ -34,10 +35,11 @@ const NavButton = ({ label, icon, on, onClick }: { label: string; icon: IconName
 const AddMenu = ({ onClose, onPick }: { onClose: () => void; onPick: (kind: SheetKind | 'workout') => void }) => {
   const ref = useRef<HTMLDivElement>(null)
   useLeave(ref, 'fade')
+  useBack(onClose)
   const pop = (i: number) => ({ animationDelay: `${(MENU.length - i) * 28}ms` })
   return (
     <div ref={ref} className="fade-in fixed inset-0 z-40 bg-bg/70 backdrop-blur-2xl" role="dialog" aria-modal="true" aria-label="Добавить" onClick={onClose} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="mx-auto flex h-full max-w-[480px] flex-col items-end justify-end gap-3 px-4 pb-[calc(env(safe-area-inset-bottom)+5.25rem)]">
+      <div className="mx-auto flex h-full max-w-[480px] flex-col items-end justify-end gap-3 px-4 pb-[calc(var(--safe-b)+5.25rem)]">
         {MENU.map(([kind, label, icon], i) => (
           <button key={kind} type="button" autoFocus={i === 0} className="menu-in flex items-center gap-4 text-lg font-medium" style={pop(i)} onClick={() => onPick(kind)}>
             {label}<span className="float grid size-14 place-items-center rounded-full"><Icon name={icon} size={24} /></span>
@@ -109,6 +111,8 @@ export function App() {
     setSection(s)
   }
   const page = pages.at(-1)
+  useBack(() => go('home'), tab === 'workouts')
+  useBack(back, pages.length > 0)
   const where = page ? JSON.stringify(page) : `${tab}/${section}`
   const summary = data.workouts.find((w) => w.id === summaryId)
   const overlay = (training && data.active) || summary
@@ -116,9 +120,9 @@ export function App() {
   return (
     <NavContext value={nav}>
       <div inert={!!overlay || menu}>
-        <main className="mx-auto max-w-[480px] space-y-4 px-4 pb-[calc(env(safe-area-inset-bottom)+10rem)]">
+        <main className="mx-auto max-w-[480px] space-y-4 px-4 pb-[calc(var(--safe-b)+10rem)]">
           {needRefresh && (
-            <div className="card mt-[calc(env(safe-area-inset-top)+0.75rem)] flex items-center justify-between gap-3 p-3 pl-4">
+            <div className="card mt-[calc(var(--safe-t)+0.75rem)] flex items-center justify-between gap-3 p-3 pl-4">
               <span>Доступна новая версия</span>
               <button type="button" className="btn btn-main" onClick={() => void updateServiceWorker(true)}>Обновить</button>
             </div>
@@ -134,7 +138,7 @@ export function App() {
             : <BodyScreen />}
           </div>
         </main>
-        <div className="dock pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px] px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <div className="dock pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px] px-4 pb-[calc(var(--safe-b)+0.75rem)]">
           {!page && tab !== 'workouts' && (
             <div className="mb-2 flex justify-end">
               <button type="button" className="float pointer-events-auto grid size-14 place-items-center rounded-full" onClick={() => setMenu(true)} aria-label="Добавить запись"><Icon name="plus" size={26} /></button>

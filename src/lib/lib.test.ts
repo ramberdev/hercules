@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { CompletedWorkout, Exercise, LoggedExercise, Plan, Rir } from '../types'
+import type { AppData, CompletedWorkout, Exercise, LoggedExercise, Plan, Rir } from '../types'
 import { addDays, dayNumber, formatClock, isDateKey, toKey, weekNumber, weekStart } from './date'
 import { plural, signed } from './format'
 import { fixture } from './fixture'
 import { EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, NO_FILTER, TARGETS, toPlanExercise } from './library'
+import { CloudSync, decode, encode, merge, type CloudKV } from './cloud'
 import * as P from './plans'
 import * as H from './health'
 import * as S from './session'
@@ -533,5 +534,118 @@ describe('хранение', () => {
     const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } as unknown as Storage
     expect(loadData(store)).toEqual(defaultData())
     expect(m.get(`${STORAGE_KEY}-backup`)).toBe('мусор')
+  })
+})
+
+describe('облако Telegram', () => {
+  /** Облако с настоящими ограничениями: 1024 записи, 4096 символов, свои правила для имён. */
+  const cloudKV = () => {
+    const m = new Map<string, string>()
+    const kv: CloudKV & { m: Map<string, string>; writes: string[]; broken: boolean } = {
+      m, writes: [], broken: false,
+      get: async (keys) => { if (kv.broken) throw new Error('нет связи'); return Object.fromEntries(keys.map((k) => [k, m.get(k) ?? ''])) },
+      set: async (k, v) => {
+        if (kv.broken) throw new Error('нет связи')
+        if (!/^[\w-]{1,128}$/.test(k) || v.length > 4096 || (m.size >= 1024 && !m.has(k))) throw new Error('VALUE_INVALID')
+        kv.writes.push(k); m.set(k, v)
+      },
+      keys: async () => [...m.keys()],
+      remove: async (keys) => keys.forEach((k) => m.delete(k)),
+    }
+    return kv
+  }
+  const device = (kv: CloudKV, data = defaultData(), memory = new Map<string, string>()) => {
+    const d = { data, memory, sync: null as unknown as CloudSync, edit: (fn: (x: AppData) => AppData) => { d.data = fn(d.data); d.sync.changed(d.data) } }
+    d.sync = new CloudSync(kv, { read: () => d.data, replace: (fn) => { d.data = fn(d.data) } }, { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => void memory.set(k, v) }, 'c')
+    return d
+  }
+  const steps = (date: string, n: number) => (x: AppData): AppData => ({ ...x, steps: { ...x.steps, [date]: n } })
+
+  it('упаковка обратима, в том числе для кириллицы', async () => {
+    const text = 'Жим штанги лёжа 💪 '.repeat(900)
+    const packed = await encode(text)
+    expect(packed.length).toBeLessThan(text.length / 10)
+    expect(await decode(packed)).toBe(text)
+  })
+  it('пустое устройство получает записи, большая история режется на куски', async () => {
+    const kv = cloudKV()
+    const a = device(kv)
+    const noise = () => Math.random().toString(36)
+    a.edit((x) => ({ ...x, custom: Array.from({ length: 2000 }, () => ({ id: noise(), name: noise(), muscle: 'legs', target: 'Квадрицепс', mechanic: 'compound', equipment: 'none', type: 'reps' })) }))
+    await a.sync.sync()
+    expect(kv.m.size).toBeGreaterThan(5)
+    const b = device(kv)
+    await b.sync.sync()
+    expect(b.data).toEqual(a.data)
+    expect(b.sync.getStatus().state).toBe('saved')
+  })
+  it('подход в идущей тренировке не переписывает историю, отметка времени не пишет ничего', async () => {
+    const kv = cloudKV()
+    const a = device(kv)
+    a.edit(steps('2026-12-01', 1))
+    await a.sync.sync()
+    a.edit((x) => ({ ...x, active: S.startSession(plan('A'), [], 1, 's') }))
+    await a.sync.sync()
+    kv.writes = []
+    a.edit((x) => ({ ...x, active: { ...x.active!, lastSeen: 99 } }))
+    await a.sync.sync()
+    expect(kv.writes).toEqual([])
+    a.edit((x) => ({ ...x, active: { ...x.active!, rest: { endAt: 5000, total: 60 } } }))
+    await a.sync.sync()
+    expect(kv.writes.some((k) => k.startsWith('live'))).toBe(true)
+    expect(kv.writes.some((k) => k.startsWith('main'))).toBe(false)
+    const b = device(kv)
+    await b.sync.sync()
+    expect(b.data.active?.rest).toEqual({ endAt: 5000, total: 60 })
+  })
+  it('правки с двух устройств складываются', async () => {
+    const kv = cloudKV()
+    const a = device(kv), b = device(kv)
+    a.edit(steps('2026-12-01', 1000)); await a.sync.sync(); await b.sync.sync()
+    kv.broken = true
+    b.edit(steps('2026-12-02', 2000)); await b.sync.sync()
+    expect(b.sync.getStatus().state).toBe('error')
+    kv.broken = false
+    a.edit(steps('2026-12-03', 3000)); await a.sync.sync()
+    await b.sync.sync(); await a.sync.sync()
+    expect(a.data.steps).toEqual({ '2026-12-01': 1000, '2026-12-02': 2000, '2026-12-03': 3000 })
+    expect(b.data.steps).toEqual(a.data.steps)
+  })
+  it('неотправленное уходит после перезапуска', async () => {
+    const kv = cloudKV()
+    const a = device(kv)
+    a.edit(steps('2026-12-01', 1000)); await a.sync.sync()
+    a.edit(steps('2026-12-02', 2000))
+    const again = device(kv, a.data, a.memory)
+    await again.sync.sync()
+    const b = device(kv); await b.sync.sync()
+    expect(b.data.steps['2026-12-02']).toBe(2000)
+  })
+  it('обрыв записи и мусор не портят данные, старые куски убираются', async () => {
+    const kv = cloudKV()
+    const a = device(kv)
+    a.edit(steps('2026-12-01', 1)); await a.sync.sync()
+    kv.m.set(`main_${(Date.now() - 1e6).toString(36)}-x_0`, 'мусор')
+    for (let i = 2; i < 30; i++) { a.edit(steps('2026-12-01', i)); await a.sync.sync() }
+    expect(kv.m.size).toBe(3)
+  })
+  it('нечитаемое облако не затирается само, только по кнопке', async () => {
+    const kv = cloudKV()
+    const a = device(kv)
+    a.edit(steps('2026-12-01', 1)); await a.sync.sync()
+    const chunk = [...kv.m.keys()].find((k) => k.startsWith('main'))!
+    kv.m.set(chunk, 'gAAAA')
+    const b = device(kv)
+    b.edit(steps('2026-12-05', 5)); await b.sync.sync()
+    expect(b.sync.getStatus()).toMatchObject({ state: 'error', broken: true })
+    expect(kv.m.get(chunk)).toBe('gAAAA')
+    await b.sync.sync(true)
+    const c = device(kv); await c.sync.sync()
+    expect(c.data.steps).toEqual({ '2026-12-05': 5 })
+  })
+  it('законченная тренировка не воскресает при слиянии', () => {
+    const active = S.startSession(plan('A'), [], 1, 's')
+    const done = { id: 's', startedAt: 1 } as CompletedWorkout
+    expect(merge({ ...defaultData(), workouts: [done] }, { ...defaultData(), active }).active).toBeNull()
   })
 })

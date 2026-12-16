@@ -2,10 +2,11 @@ import type { AppData, Settings } from '../types'
 import { isDateKey } from './date'
 import { familyMuscle } from './program'
 import { ACTIVITIES, MEASURE_IDS } from './health'
+import { accountId } from './telegram'
 import { EQUIPMENT_IDS, MUSCLE_IDS } from './library'
 
-/** Ключ остался от прежнего названия приложения: иначе сохранённые записи потеряются. */
-export const STORAGE_KEY = 'neon-gym'
+/** Ключ остался от прежнего названия приложения: иначе сохранённые записи потеряются. В Telegram у каждого аккаунта свой. */
+export const STORAGE_KEY = `neon-gym${accountId && `-tg${accountId}`}`
 export const CURRENT_VERSION = 3
 
 export const defaultSettings = (): Settings => ({

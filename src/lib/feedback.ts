@@ -1,3 +1,5 @@
+import { telegram } from './telegram'
+
 /** Звук (Web Audio) и вибрация. Всё молча отключается там, где API нет. */
 let ctx: AudioContext | null = null
 
@@ -26,6 +28,8 @@ const tone = (freq: number, delay: number, length: number, volume = 0.25) => {
   osc.stop(t + length)
 }
 
+export const canVibrate = () => telegram() !== null || 'vibrate' in navigator
+
 export type Signal = 'tick' | 'go' | 'record'
 export const signal = (kind: Signal, on: { sound: boolean; vibration: boolean }) => {
   if (on.sound) {
@@ -33,6 +37,11 @@ export const signal = (kind: Signal, on: { sound: boolean; vibration: boolean })
     if (kind === 'go') [880, 880, 1320].forEach((f, i) => tone(f, i * 0.16, i === 2 ? 0.4 : 0.12))
     if (kind === 'record') [660, 880, 1100, 1320].forEach((f, i) => tone(f, i * 0.09, 0.25))
   }
-  if (on.vibration && 'vibrate' in navigator)
+  if (!on.vibration) return
+  const haptic = telegram()?.HapticFeedback
+  if (haptic) {
+    if (kind === 'tick') haptic.impactOccurred('medium')
+    else haptic.notificationOccurred('success')
+  } else if ('vibrate' in navigator)
     navigator.vibrate(kind === 'tick' ? 40 : kind === 'go' ? [200, 100, 300] : [80, 40, 80, 40, 200])
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { PhotoFile } from './storage'
+import { STORAGE_KEY, type PhotoFile } from './storage'
 
 /** Фото прогресса лежат в IndexedDB: в localStorage для них мало места. */
 export interface Photo extends PhotoFile {
@@ -9,7 +9,7 @@ const STORE = 'photos'
 
 const open = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open('neon-gym', 1)
+    const req = indexedDB.open(STORAGE_KEY, 1)
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true })
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)

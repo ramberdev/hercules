@@ -1,12 +1,14 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { Card, Confirm, Field, Icon, NumberInput, PageHeader, Segmented } from '../components/ui'
 import { toKey } from '../lib/date'
-import { signal } from '../lib/feedback'
+import { canVibrate, signal } from '../lib/feedback'
 import { plural } from '../lib/format'
 import { defaultData, parseData, type PhotoFile } from '../lib/storage'
 import { useStore } from '../store'
 import type { AppData, Settings } from '../types'
 import { listPhotos, replacePhotos } from '../lib/photos'
+import type { CloudSync } from '../lib/cloud'
+import { inTelegram } from '../lib/telegram'
 
 const DAYS: [number, string, string][] = [
   [1, 'Пн', 'Понедельник'], [2, 'Вт', 'Вторник'], [3, 'Ср', 'Среда'], [4, 'Чт', 'Четверг'], [5, 'Пт', 'Пятница'], [6, 'Сб', 'Суббота'], [0, 'Вс', 'Воскресенье'],
@@ -21,8 +23,24 @@ const Toggle = ({ label, on, onChange }: { label: string; on: boolean; onChange:
   </button>
 )
 
+const CloudNote = ({ cloud }: { cloud: CloudSync }) => {
+  const { state, at, error, broken } = useSyncExternalStore(cloud.subscribe, cloud.getStatus)
+  const time = at && new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return (
+    <div className="mb-4">
+      <p className="flex items-center gap-2 font-semibold" role="status">
+        <span className={`size-2.5 shrink-0 rounded-full ${state === 'error' ? 'bg-danger' : state === 'saved' ? 'bg-green' : 'bg-edge-strong'}`} />
+        {state === 'error' ? 'Облако не обновлено' : state === 'saved' ? `Сохранено в облаке Telegram в ${time}` : 'Сохраняю в облако Telegram…'}
+      </p>
+      {error && <p className="mt-1 text-sm text-danger">{error}</p>}
+      {state === 'error' && <button type="button" className="btn mt-2 w-full" onClick={() => void cloud.sync(broken)}>{broken ? 'Записать в облако заново с этого устройства' : 'Повторить'}</button>}
+      <p className="mt-2 text-dim">Записи привязаны к твоему аккаунту Telegram и появятся на любом устройстве, где ты откроешь этого бота. Фото в облако не помещаются и остаются на этом устройстве.</p>
+    </div>
+  )
+}
+
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { data, update, notify } = useStore()
+  const { data, update, notify, cloud } = useStore()
   const [imported, setImported] = useState<{ data: AppData; photos: PhotoFile[] } | null>(null)
   const [resetStep, setResetStep] = useState(0)
   const file = useRef<HTMLInputElement>(null)
@@ -31,13 +49,32 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
   const download = async () => {
     const photos = (await listPhotos().catch(() => [])).map(({ date, src }) => ({ date, src }))
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...data, photos })], { type: 'application/json' }))
+    const text = JSON.stringify({ ...data, photos })
+    const name = `hercules-${toKey(new Date())}.json`
+    if (inTelegram) {
+      await shareFile(text, name)
+      return
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `hercules-${toKey(new Date())}.json`
+    a.download = name
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
     notify('Файл с данными сохранён')
+  }
+  /** Окно Telegram не умеет скачивать файлы со страницы: отдаём через «Поделиться», а где его нет — текстом. */
+  const shareFile = async (text: string, name: string) => {
+    const f = new File([text], name, { type: 'application/json' })
+    try {
+      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] })
+      else {
+        await navigator.clipboard.writeText(text)
+        notify('Данные скопированы', 'info', 'Вставь их в заметку и сохрани как файл .json')
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') notify('Экспорт не удался', 'error', 'Открой Hercules в Telegram на компьютере или попробуй ещё раз')
+    }
   }
   const read = async (f: File | undefined) => {
     if (!f) return
@@ -83,11 +120,13 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       <Card title="Сигналы">
         <Toggle label="Звук таймеров" on={s.sound} onChange={(sound) => { set({ sound }); if (sound) signal('go', { sound: true, vibration: false }) }} />
         <Toggle label="Вибрация" on={s.vibration} onChange={(vibration) => { set({ vibration }); if (vibration) signal('go', { sound: false, vibration: true }) }} />
-        {!('vibrate' in navigator) && <p className="text-sm text-dim">Этот браузер не поддерживает вибрацию.</p>}
+        {!canVibrate() && <p className="text-sm text-dim">Этот браузер не поддерживает вибрацию.</p>}
       </Card>
 
       <Card title="Данные">
-        <p className="mb-3 text-dim">Всё, включая фото, хранится только в этом браузере. Чтобы перенести данные на другое устройство, сохрани файл и загрузи его там.</p>
+        {cloud ? <CloudNote cloud={cloud} /> : (
+          <p className="mb-3 text-dim">{inTelegram ? 'Этот Telegram не даёт доступа к облаку, поэтому всё хранится только на этом устройстве. Обнови Telegram.' : 'Всё, включая фото, хранится только в этом браузере. Чтобы перенести данные на другое устройство, сохрани файл и загрузи его там.'}</p>
+        )}
         <div className="grid gap-2">
           <button type="button" className="btn btn-on" onClick={() => void download()}><Icon name="down" size={18} /> Экспорт в файл</button>
           <button type="button" className="btn" onClick={() => file.current?.click()}><Icon name="up" size={18} /> Импорт из файла</button>
@@ -99,7 +138,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       {imported && (
         <Confirm
           title="Заменить все данные?" danger yes="Заменить"
-          text={`В файле ${imported.data.workouts.length} ${plural(imported.data.workouts.length, ['тренировка', 'тренировки', 'тренировок'])}, записей веса: ${Object.keys(imported.data.weights).length}, дней с шагами: ${Object.keys(imported.data.steps).length}, фото: ${imported.photos.length}. Текущие данные в этом браузере будут перезаписаны.`}
+          text={`В файле ${imported.data.workouts.length} ${plural(imported.data.workouts.length, ['тренировка', 'тренировки', 'тренировок'])}, записей веса: ${Object.keys(imported.data.weights).length}, дней с шагами: ${Object.keys(imported.data.steps).length}, фото: ${imported.photos.length}. Текущие данные будут перезаписаны.`}
           onYes={() => {
             update(() => imported.data)
             replacePhotos(imported.photos).catch(() => notify('Фото не загрузились', 'error'))

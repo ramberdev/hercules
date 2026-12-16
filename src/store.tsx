@@ -1,5 +1,7 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppData } from './types'
+import type { CloudSync } from './lib/cloud'
+import { telegram } from './lib/telegram'
 import { restoreAfterReload } from './lib/session'
 import { loadData, parseData, serialize, STORAGE_KEY } from './lib/storage'
 
@@ -13,6 +15,8 @@ export interface Toast {
 interface Store {
   data: AppData
   update: (fn: (d: AppData) => AppData) => void
+  /** облако Telegram, вне Telegram его нет */
+  cloud: CloudSync | null
   toast: Toast | null
   notify: (text: string, tone?: Toast['tone'], detail?: string) => void
 }
@@ -20,7 +24,7 @@ interface Store {
 const Ctx = createContext<Store | null>(null)
 let toastId = 0
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+export function StoreProvider({ children, cloud }: { children: ReactNode; cloud: CloudSync | null }) {
   const [data, setData] = useState<AppData>(() => {
     const d = loadData(localStorage)
     return d.active ? { ...d, active: restoreAfterReload(d.active, Date.now()) } : d
@@ -47,6 +51,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [data, notify])
 
+  const latest = useRef(data)
+  useLayoutEffect(() => {
+    latest.current = data
+    cloud?.changed(data)
+  }, [data, cloud])
+
+  useEffect(() => {
+    if (!cloud) return
+    cloud.attach({ read: () => latest.current, replace: setData })
+    // Ушли из приложения — отправляем сразу, вернулись — смотрим, нет ли правок с другого устройства.
+    const check = () => void cloud.sync()
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    const tg = telegram()
+    const guard = () => (cloud.getStatus().state === 'saving' ? tg?.enableClosingConfirmation() : tg?.disableClosingConfirmation())
+    const stop = cloud.subscribe(guard)
+    check()
+    return () => {
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+      stop()
+    }
+  }, [cloud])
+
   // Вторая открытая вкладка не должна затирать изменения первой.
   useEffect(() => {
     const sync = (e: StorageEvent) => {
@@ -58,7 +86,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', sync)
   }, [])
 
-  const value = useMemo(() => ({ data, update: setData, toast, notify }), [data, toast, notify])
+  const value = useMemo(() => ({ data, update: setData, cloud, toast, notify }), [data, cloud, toast, notify])
   return <Ctx value={value}>{children}</Ctx>
 }
 

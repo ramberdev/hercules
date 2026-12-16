@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { num } from '../lib/format'
 import { scrollBehavior } from '../lib/motion'
+import { hapticTick } from '../lib/telegram'
+import { useStore } from '../store'
 import { Modal, NumberInput } from './ui'
 
 const ROW = 44
@@ -41,6 +43,7 @@ const paint = (box: HTMLElement, rows: (HTMLElement | null)[], lit: Set<number>)
 
 /** Барабан: крутится пальцем, колесом мыши и стрелками, останавливается на значении. */
 export const Wheel = ({ label, options, value, onChange, format = String }: WheelProps) => {
+  const { data } = useStore()
   const box = useRef<HTMLDivElement>(null)
   const rows = useRef<(HTMLDivElement | null)[]>([])
   const lit = useRef(new Set<number>())
@@ -72,6 +75,7 @@ export const Wheel = ({ label, options, value, onChange, format = String }: Whee
         const i = Math.min(options.length - 1, Math.max(0, Math.round(e.currentTarget.scrollTop / ROW)))
         if (i === shown.current) return
         shown.current = i
+        if (data.settings.vibration) hapticTick()
         onChange(options[i])
       }}
       onKeyDown={(e) => {
