@@ -2,7 +2,8 @@ import { useRef, useState, useSyncExternalStore } from 'react'
 import { Card, Confirm, Field, Icon, NumberInput, PageHeader, Segmented } from '../components/ui'
 import { toKey } from '../lib/date'
 import { canVibrate, signal } from '../lib/feedback'
-import { plural } from '../lib/format'
+import { num, plural } from '../lib/format'
+import { PLATES } from '../lib/plates'
 import { defaultData, parseData, type PhotoFile } from '../lib/storage'
 import { useStore } from '../store'
 import type { AppData, Settings } from '../types'
@@ -122,6 +123,16 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <Field label="Сон, часов"><NumberInput label="Сон, часов" value={Math.round(s.sleepGoalMin / 6) / 10} min={1} max={16} decimals onCommit={(n) => set({ sleepGoalMin: Math.round(n * 60) })} /></Field>
           <Field label="Активность, минут"><NumberInput label="Активность, минут" value={s.activityGoalMin} min={1} max={600} onCommit={(n) => set({ activityGoalMin: n })} /></Field>
           <Field label="Вода, мл"><NumberInput label="Вода, мл" value={s.waterGoalMl} min={250} max={10_000} onCommit={(n) => set({ waterGoalMl: n })} /></Field>
+        </div>
+      </Card>
+
+      <Card title="Блины в зале">
+        <p className="mb-3 text-dim">Калькулятор в упражнениях со штангой собирает вес только из отмеченных. Числа в килограммах.</p>
+        <div className="grid grid-cols-4 gap-2">
+          {PLATES.map((p) => {
+            const on = s.plates.includes(p)
+            return <button key={p} type="button" aria-pressed={on} className={`btn px-1 ${on ? 'btn-on' : ''}`} onClick={() => set({ plates: on ? s.plates.filter((x) => x !== p) : [...s.plates, p].sort((a, b) => b - a) })}>{num(p, 2)}</button>
+          })}
         </div>
       </Card>
 

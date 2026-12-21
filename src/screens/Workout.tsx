@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { AdviceBanner, setBlockRest, switchVariant } from '../components/AdviceBanner'
+import { ExerciseSheet } from '../components/Exercises'
 import { MuscleIcon } from '../components/Figure'
+import { NoteField, setExerciseNote } from '../components/Note'
+import { PlatesLine } from '../components/Plates'
 import { Bar, Confirm, Icon, Modal, Ring, Segmented } from '../components/ui'
 import { restText, WheelSheet } from '../components/Wheel'
 import { formatClock } from '../lib/date'
 import { signal, type Signal } from '../lib/feedback'
 import { num, plural, range, unit, weightLabel } from '../lib/format'
 import { useNow, useWakeLock } from '../lib/hooks'
+import { findExercise as findLibrary } from '../lib/library'
 import { scrollBehavior, useLeave } from '../lib/motion'
 import { useBack } from '../lib/telegram'
 import * as S from '../lib/session'
@@ -173,6 +177,7 @@ export function Workout({ session: s, onExit, onFinished }: Props) {
                   )}
                 </section>
               ))}
+              <section className="card p-4"><NoteField label="Заметка к тренировке" value={s.note} placeholder="Например, болело плечо" onChange={(note) => change((a) => ({ ...a, note }))} /></section>
             </div>
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px]">
               <div className="glass-sheet pointer-events-auto space-y-3 rounded-t-[2.25rem] px-4 pt-4 pb-[calc(var(--safe-b)+1rem)]">
@@ -236,7 +241,7 @@ interface ExerciseCardProps {
 
 function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: ExerciseCardProps) {
   const { data, update } = useStore()
-  const [dialog, setDialog] = useState<'menu' | 'variant' | 'rest' | number | null>(null)
+  const [dialog, setDialog] = useState<'menu' | 'variant' | 'rest' | 'info' | 'note' | number | null>(null)
   const v = currentVariant(ex)
   const rows = s.rows[ex.id] ?? []
   const [wheel, setWheel] = useState<SessionRow | null>(null)
@@ -244,6 +249,8 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
   const other = last ? null : lastLog(data.workouts, ex.family)
   const prev = last ?? other
   const isTime = v.type === 'time'
+  const barbell = findLibrary(data.custom, v.id)?.equipment === 'barbell'
+  const remark = data.exerciseNotes[v.id]
   const untouched = rows.every((r) => !r.done)
   const close = () => setDialog(null)
   const picked = typeof dialog === 'number' ? rows.find((r) => r.id === dialog) : undefined
@@ -252,13 +259,16 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
   return (
     <article className="card p-4" aria-label={v.name}>
       <header className="flex items-center gap-3">
-        <MuscleIcon muscle={ex.muscle} />
-        <div className="min-w-0 flex-1">
-          <h3 className="leading-snug font-semibold">{v.name}</h3>
-          <p className="text-sm text-dim">{range(v.min, v.max)} {unit(v.type)}{ex.toReserve && ', до запаса 1–2'}</p>
-        </div>
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setDialog('info')} aria-label={`${v.name}: прогресс и история`}>
+          <MuscleIcon muscle={ex.muscle} />
+          <span className="min-w-0">
+            <span className="block leading-snug font-semibold">{v.name}</span>
+            <span className="block text-sm text-dim">{range(v.min, v.max)} {unit(v.type)}{ex.toReserve && ', до запаса 1–2'}</span>
+          </span>
+        </button>
         <button type="button" className="btn btn-icon shadow-none" onClick={() => setDialog('menu')} aria-label={`Действия: ${v.name}`}><Icon name="dots" /></button>
       </header>
+      {remark && <button type="button" className="mt-3 min-h-12 w-full rounded-2xl bg-note px-4 py-2 text-left whitespace-pre-wrap text-note-ink" onClick={() => setDialog('note')} aria-label={`Заметка: ${remark}`}>{remark}</button>}
       {prev && (
         <p className="mt-3 text-sm text-dim">
           В прошлый раз: <span className="font-semibold text-ink">{workSets(prev).map((x) => x.value).join(' · ')}</span>
@@ -304,6 +314,7 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
                     <button type="button" className="btn btn-icon" disabled={timing} onClick={() => bump(step)} aria-label={`Больше на ${step}`}><Icon name="plus" /></button>
                   </div>
                 )}
+                {isNext && !r.done && barbell && <PlatesLine weight={r.weight} />}
               </li>
             )
           })}
@@ -317,12 +328,21 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
       {dialog === 'menu' && (
         <Modal title={v.name} onClose={close}>
           <div className="grid gap-2">
+            <button type="button" className="btn" onClick={() => setDialog('info')}>Прогресс и история</button>
+            <button type="button" className="btn" onClick={() => setDialog('note')}>{remark ? 'Изменить заметку' : 'Добавить заметку'}</button>
             {ex.ladder.length > 1 && <button type="button" className="btn" disabled={!untouched} onClick={() => setDialog('variant')}>{untouched ? 'Сменить вариант' : 'Вариант меняется до первого подхода'}</button>}
             {([['warmup', 'Добавить разминку'], ['drop', 'Добавить дроп-сет']] as [SetKind, string][]).map(([kind, t]) => (
               <button key={kind} type="button" className="btn" onClick={() => { change((a) => S.addRow(a, ex.id, kind)); close() }}>{t}</button>
             ))}
             <button type="button" className="btn btn-danger" onClick={() => { change((a) => rows.filter((r) => !r.done).reduce((acc, r) => S.removeRow(acc, ex.id, r.id), a)); close() }}>Пропустить оставшиеся подходы</button>
           </div>
+        </Modal>
+      )}
+      {dialog === 'info' && <ExerciseSheet exercise={{ id: v.id, name: v.name, muscle: ex.muscle, type: v.type }} onClose={close} />}
+      {dialog === 'note' && (
+        <Modal title={v.name} onClose={close}>
+          <NoteField label="Заметка к упражнению" value={remark ?? ''} placeholder="Например, сиденье на 4" onChange={(t) => update((d) => setExerciseNote(d, v.id, t))} />
+          <button type="button" className="btn btn-main mt-3 h-14 w-full text-lg" onClick={close}>Готово</button>
         </Modal>
       )}
       {dialog === 'variant' && (
@@ -342,7 +362,7 @@ function ExerciseCard({ session: s, block, ex, next, now, change, onCheck }: Exe
           onSave={([sec]) => update((d) => setBlockRest(d, block.id, sec))} onClose={close} />
       )}
       {wheel && (
-        <WheelSheet title={v.name} fields={[{ kind: 'weight', label: 'Вес, кг', value: wheel.weight }, { kind: 'number', label: isTime ? 'Секунды' : v.type === 'reps_per_side' ? 'На сторону' : 'Повторы', value: wheel.value, min: 0, max: isTime ? 600 : 100 }]}
+        <WheelSheet title={v.name} barbell={barbell} fields={[{ kind: 'weight', label: 'Вес, кг', value: wheel.weight }, { kind: 'number', label: isTime ? 'Секунды' : v.type === 'reps_per_side' ? 'На сторону' : 'Повторы', value: wheel.value, min: 0, max: isTime ? 600 : 100 }]}
           onSave={([weight, value]) => change((a) => S.setRow(a, ex.id, wheel.id, weight, value))} onClose={() => setWheel(null)} />
       )}
       {picked && (

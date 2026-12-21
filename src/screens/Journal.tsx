@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { NoteField, setWorkoutNote } from '../components/Note'
 import { Confirm, Icon, PageHeader } from '../components/ui'
 import { VolumeStats, WorkoutDetails } from '../components/WorkoutDetails'
 import { addDays, formatDate, fromKey, toKey, weekStart } from '../lib/date'
@@ -62,12 +63,14 @@ export function JournalScreen({ onBack }: { onBack: () => void }) {
               <div className="min-w-0 flex-1"><h2 className="leading-snug font-semibold">{w.name}</h2><p className="text-sm text-dim">{formatDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>
             </div>
             <VolumeStats workout={w} />
+            {w.note && !expanded && <p className="mt-3 whitespace-pre-wrap text-dim">{w.note}</p>}
             <button type="button" className="btn mt-3 w-full" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : w.id)}>
               {expanded ? 'Свернуть' : 'Подходы'} <Icon name={expanded ? 'up' : 'down'} size={18} />
             </button>
             {expanded && (
               <div className="mt-4">
                 <WorkoutDetails workout={w} />
+                <div className="mt-4"><NoteField label="Заметка к тренировке" value={w.note} placeholder="Например, болело плечо" onChange={(t) => update((d) => setWorkoutNote(d, w.id, t))} /></div>
                 <button type="button" className="btn btn-danger mt-4 w-full" onClick={() => setRemoving(w)}><Icon name="trash" size={18} /> Удалить запись</button>
               </div>
             )}

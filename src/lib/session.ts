@@ -35,7 +35,7 @@ export const startSession = (
     if (b.kind === 'circuit') for (const e of b.exercises) rows[e.id] = buildRows(e, b.rounds, workouts)
   return {
     id, workoutId: plan.id, name: plan.name, startedAt: now, pausedAt: null, pausedTotal: 0, lastSeen: now, blocks, rows,
-    rest: null, stopwatch: null, emoms: {},
+    rest: null, stopwatch: null, emoms: {}, note: '',
   }
 }
 
@@ -257,4 +257,5 @@ export const finishSession = (s: ActiveSession, now: number): CompletedWorkout =
       ? [{ name: b.name, odd: b.odd, even: b.even, results: st.results }]
       : []
   }),
+  note: s.note.trim(),
 })

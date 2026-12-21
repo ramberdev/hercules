@@ -133,6 +133,7 @@ export interface CompletedWorkout {
   durationSec: number
   exercises: LoggedExercise[]
   emoms: LoggedEmom[]
+  note: string
 }
 
 /** Строка таблицы подходов в идущей тренировке. */
@@ -166,6 +167,7 @@ export interface ActiveSession {
   rest: { endAt: number; total: number } | null
   stopwatch: { exerciseId: string; rowId: number; startAt: number } | null
   emoms: Record<string, EmomState>
+  note: string
 }
 
 /** Ночь записывается на дату пробуждения. Время в формате ЧЧ:ММ. */
@@ -200,10 +202,24 @@ export interface Settings {
   theme: Theme
   sound: boolean
   vibration: boolean
+  /** вес грифа и блины, которые есть в зале, кг */
+  barKg: number
+  plates: number[]
+}
+
+/** Счёт друга за неделю: приходит по ссылке, которую он прислал. */
+export interface Friend {
+  id: string
+  name: string
+  /** понедельник недели */
+  week: string
+  workouts: number
+  kg: number
+  records: number
 }
 
 export interface AppData {
-  version: 3
+  version: 4
   plans: Plan[]
   /** свои упражнения */
   custom: CustomExercise[]
@@ -219,5 +235,8 @@ export interface AppData {
   activities: Activity[]
   /** дата → мл */
   water: Record<string, number>
+  /** id упражнения → заметка */
+  exerciseNotes: Record<string, string>
+  friends: Friend[]
   active: ActiveSession | null
 }

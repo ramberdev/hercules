@@ -17,6 +17,7 @@ interface WebApp {
   disableClosingConfirmation: () => void
   onEvent: (e: string, fn: () => void) => void
   offEvent: (e: string, fn: () => void) => void
+  openTelegramLink: (url: string) => void
   addToHomeScreen: () => void
   checkHomeScreenStatus: (done: (status: HomeIcon) => void) => void
   BackButton: { show: () => void; hide: () => void; onClick: (fn: () => void) => void }
@@ -48,15 +49,32 @@ const launch = (): URLSearchParams | null => {
 const params = launch()
 export const inTelegram = params !== null
 
-/** У каждого аккаунта на устройстве свои записи. Это лишь имя хранилища, не проверка входа. */
-export const accountId = ((): string => {
+const initData = new URLSearchParams(params?.get('tgWebAppData') ?? '')
+const user = ((): { id?: unknown; first_name?: unknown } | null => {
   try {
-    const id = JSON.parse(new URLSearchParams(params?.get('tgWebAppData') ?? '').get('user') ?? 'null')?.id
-    return Number.isSafeInteger(id) ? String(id) : ''
+    return JSON.parse(initData.get('user') ?? 'null')
   } catch {
-    return ''
+    return null
   }
 })()
+
+/** У каждого аккаунта на устройстве свои записи. Это лишь имя хранилища, не проверка входа. */
+export const accountId = Number.isSafeInteger(user?.id) ? String(user!.id) : ''
+export const accountName = typeof user?.first_name === 'string' ? user.first_name.trim().slice(0, 40) : ''
+
+/** То, что пришло по ссылке друга: t.me/бот?startapp=… */
+export const startParam = initData.get('start_param') ?? params?.get('tgWebAppStartParam') ?? ''
+
+/** Внутри Telegram открывает выбор чата, на сайте — системное окно или буфер обмена. */
+export const shareLink = async (url: string, text: string): Promise<'opened' | 'copied'> => {
+  if (app) app.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`)
+  else if (navigator.share) await navigator.share({ url, text })
+  else {
+    await navigator.clipboard.writeText(`${text}\n${url}`)
+    return 'copied'
+  }
+  return 'opened'
+}
 
 let app: WebApp | null = null
 export const telegram = () => app

@@ -199,6 +199,13 @@ export const LIBRARY: LibraryExercise[] = MUSCLE_IDS.flatMap((muscle) =>
 /** Своё упражнение в том же виде, что и строка базы. */
 export const asLibrary = (e: CustomExercise): LibraryExercise => ({ ...e, en: '', family: e.id })
 
+/** Что выполнялось: строка базы, своё упражнение или, если его уже удалили, то немногое, что осталось в журнале. */
+export type ExerciseRef = Pick<LibraryExercise, 'id' | 'name' | 'muscle' | 'type'> & Partial<LibraryExercise>
+export const findExercise = (custom: CustomExercise[], id: string): LibraryExercise | undefined => {
+  const own = custom.find((c) => c.id === id)
+  return own ? asLibrary(own) : LIBRARY.find((e) => e.id === id)
+}
+
 export interface Filter {
   query: string
   muscle: Muscle | null

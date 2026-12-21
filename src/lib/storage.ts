@@ -7,7 +7,7 @@ import { EQUIPMENT_IDS, MUSCLE_IDS } from './library'
 
 /** Ключ остался от прежнего названия приложения: иначе сохранённые записи потеряются. В Telegram у каждого аккаунта свой. */
 export const STORAGE_KEY = `neon-gym${accountId && `-tg${accountId}`}`
-export const CURRENT_VERSION = 3
+export const CURRENT_VERSION = 4
 
 export const defaultSettings = (): Settings => ({
   trainingDays: [1, 3, 5],
@@ -21,6 +21,8 @@ export const defaultSettings = (): Settings => ({
   theme: 'auto',
   sound: true,
   vibration: true,
+  barKg: 20,
+  plates: [25, 20, 15, 10, 5, 2.5, 1.25],
 })
 
 const emptyMeasures = () => Object.fromEntries(MEASURE_IDS.map((m) => [m, {}])) as AppData['measures']
@@ -37,13 +39,15 @@ export const defaultData = (): AppData => ({
   sleep: {},
   activities: [],
   water: {},
+  exerciseNotes: {},
+  friends: [],
   active: null,
 })
 
 type Json = Record<string, unknown>
 
 /** migrations[n] переводит данные версии n в n + 1. При смене схемы добавить сюда шаг и поднять CURRENT_VERSION. */
-const migrations: Record<number, (d: Json) => Json> = { 1: fromV1, 2: fromV2 }
+const migrations: Record<number, (d: Json) => Json> = { 1: fromV1, 2: fromV2, 3: fromV3 }
 
 /** v1 → v2: у подходов появились свой вес и вид, у упражнений мышечная группа; добавились сон, замеры, активности, вода. */
 function fromV1(d: any): Json {
@@ -83,6 +87,17 @@ function fromV2({ program, ...d }: any): Json {
     settings: { ...d.settings, theme: 'auto' },
     workouts: d.workouts.map((w: any) => ({ ...w, name: title(w.workoutId), emoms: w.emoms.map(emom) })),
     active: d.active && { ...d.active, name: title(d.active.workoutId), blocks: blocks(d.active.blocks) },
+  }
+}
+
+/** v3 → v4: заметки, счёт друзей, гриф и блины. */
+function fromV3(d: any): Json {
+  const { barKg, plates } = defaultSettings()
+  return {
+    ...d, version: 4, exerciseNotes: {}, friends: [],
+    settings: { ...d.settings, barKg, plates },
+    workouts: d.workouts.map((w: any) => ({ ...w, note: '' })),
+    active: d.active && { ...d.active, note: '' },
   }
 }
 
@@ -170,6 +185,7 @@ const appData = object({
     startWeight: number(20, 500), loseKg: number(0.1, 300),
     sleepGoalMin: number(60, 1200, true), activityGoalMin: number(1, 1440, true), waterGoalMl: number(100, 20_000, true),
     theme: oneOf('auto', 'light', 'dark'), sound: bool, vibration: bool,
+    barKg: number(0, 100), plates: array(number(0.25, 100)),
   }),
   workouts: array(
     object({
@@ -180,7 +196,7 @@ const appData = object({
           min: count, max: count, rounds: count, restSec: count, sets: array(object({ kind, weight, value: count, rir })),
         }),
       ),
-      emoms: array(object({ name: string, odd: tasks, even: tasks, results: array(minute) })),
+      emoms: array(object({ name: string, odd: tasks, even: tasks, results: array(minute) })), note: string,
     }),
   ),
   weights: dict(number(20, 500), isDateKey),
@@ -189,6 +205,8 @@ const appData = object({
   sleep: dict(object({ bed: hhmm, wake: hhmm, wakeups: count }), isDateKey),
   activities: array(object({ id: string, date, kind: oneOf(...Object.keys(ACTIVITIES)), minutes: number(1, 1440, true) })),
   water: dict(count, isDateKey),
+  exerciseNotes: dict(string),
+  friends: array(object({ id: string, name: string, week: date, workouts: count, kg: number(), records: count })),
   active: nullable((v, p) => {
     object({
       id: string, workoutId: string, name: string, startedAt: time, pausedAt: nullable(time), pausedTotal: number(), lastSeen: time,
@@ -196,7 +214,7 @@ const appData = object({
       rows: dict(array(object({ id: count, kind, weight, value: count, rir, done: bool }))),
       rest: nullable(object({ endAt: number(), total: number(1) })),
       stopwatch: nullable(object({ exerciseId: string, rowId: count, startAt: number() })),
-      emoms: dict(object({ startAt: nullable(number()), results: array(minute), closed: bool })),
+      emoms: dict(object({ startAt: nullable(number()), results: array(minute), closed: bool })), note: string,
     })(v, p)
   }),
 })

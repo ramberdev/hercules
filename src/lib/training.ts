@@ -1,4 +1,4 @@
-import type { CompletedWorkout, Exercise, LoggedEmom, LoggedExercise, Muscle, Rir, Variant } from '../types'
+import type { CompletedWorkout, Exercise, LoggedEmom, LoggedExercise, LoggedSet, Muscle, Rir, Variant } from '../types'
 import { plural } from './format'
 import { MUSCLE_IDS } from './library'
 import { familyNoun } from './program'
@@ -203,6 +203,37 @@ export const recordDetail = (family: string, name: string, type: LoggedExercise[
   type !== 'time' && familyNoun(family) ? name : null
 
 export const RIR_LABEL: Record<Rir, string> = { easy: 'Легко', ok: 'Норм', fail: 'До отказа' }
+
+/* ── История упражнения ────────────────────────────── */
+
+/** Расчётный максимум на раз по формуле Эпли. После 12 повторов она сильно врёт, поэтому null. */
+export const oneRepMax = (weight: number, reps: number): number | null =>
+  weight <= 0 || reps < 1 || reps > 12 ? null : reps === 1 ? weight : weight * (1 + reps / 30)
+
+export interface HistoryEntry {
+  id: string
+  date: string
+  sets: LoggedSet[]
+  /** лучшие за тренировку, без разминки */
+  weight: number
+  value: number
+  max: number | null
+  note: string
+}
+
+/** Все выполнения варианта упражнения, от старых к новым. */
+export const exerciseHistory = (workouts: CompletedWorkout[], variantId: string): HistoryEntry[] =>
+  byTime(workouts).flatMap((w) => {
+    const logs = w.exercises.filter((e) => e.variantId === variantId)
+    const sets = logs.flatMap((e) => e.sets)
+    const real = sets.filter((s) => s.kind !== 'warmup')
+    if (!real.length) return []
+    const maxes = logs[0].type === 'time' ? [] : real.map((s) => oneRepMax(s.weight, s.value)).filter((n) => n !== null)
+    return [{
+      id: w.id, date: w.date, sets, weight: Math.max(...real.map((s) => s.weight)), value: Math.max(...real.map((s) => s.value)),
+      max: maxes.length ? Math.max(...maxes) : null, note: w.note,
+    }]
+  })
 
 /* ── Мышцы ─────────────────────────────────────────── */
 

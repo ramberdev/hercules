@@ -5,13 +5,16 @@ import { plural, signed } from './format'
 import { fixture } from './fixture'
 import { EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, NO_FILTER, TARGETS, toPlanExercise } from './library'
 import { CloudSync, decode, encode, merge, type CloudKV } from './cloud'
+import { addScore, ranking } from './friends'
+import { platesFor, PLATES } from './plates'
+import { addShared, BOT_LINK, LINK_MAX, planLink, readLink, scoreLink, weekScore, type SharedPlan, type SharedScore } from './share'
 import * as P from './plans'
 import * as H from './health'
 import * as S from './session'
 import { activeStreak, heatmap, stepsStreak, weekSummary, weightPace, weightProgress, weightSeries } from './stats'
 import { defaultData, loadData, parseData, serialize, STORAGE_KEY } from './storage'
 import {
-  adviceFor, goalFor, isNewRecord, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
+  adviceFor, exerciseHistory, oneRepMax, goalFor, isNewRecord, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
 } from './training'
 
 const program = fixture()
@@ -33,7 +36,7 @@ const log = (values: number[], over: Partial<LoggedExercise> = {}, rir: Rir | nu
 let clock = 0
 const workout = (date: string, exercises: LoggedExercise[] = [], workoutId = 'A'): CompletedWorkout => ({
   id: `${date}-${clock}`, workoutId, name: `Тренировка ${workoutId}`, date, startedAt: dayNumber(date) * 86_400_000 + clock++, finishedAt: 0,
-  durationSec: 2400, exercises, emoms: [],
+  durationSec: 2400, exercises, emoms: [], note: '',
 })
 
 describe('даты', () => {
@@ -505,7 +508,7 @@ describe('хранение', () => {
     }
     const res = parseData(JSON.stringify(v1))
     if (!res.ok) throw new Error(res.error)
-    expect(res.data.version).toBe(3)
+    expect(res.data.version).toBe(4)
     expect(res.data.plans.map((p) => [p.name, p.archived])).toEqual([['Тренировка A', true], ['Тренировка B', true]])
     const last = res.data.plans[1].blocks.at(-1)!
     expect(last.kind === 'emom' && last.odd[0].name).toBe('Махи гантелью')
@@ -647,5 +650,86 @@ describe('облако Telegram', () => {
     const active = S.startSession(plan('A'), [], 1, 's')
     const done = { id: 's', startedAt: 1 } as CompletedWorkout
     expect(merge({ ...defaultData(), workouts: [done] }, { ...defaultData(), active }).active).toBeNull()
+  })
+})
+
+describe('экран упражнения и блины', () => {
+  it('максимум на раз', () => {
+    expect(oneRepMax(100, 1)).toBe(100)
+    expect(oneRepMax(100, 6)).toBeCloseTo(120)
+    expect(oneRepMax(100, 13)).toBeNull()
+    expect(oneRepMax(0, 5)).toBeNull()
+  })
+  it('история не считает разминку лучшим подходом', () => {
+    const l = log([8, 6], { weight: 50 })
+    l.sets = [{ kind: 'warmup', weight: 90, value: 3, rir: null }, { kind: 'work', weight: 50, value: 8, rir: null }, { kind: 'work', weight: 60, value: 3, rir: null }]
+    const w = { id: 'w', workoutId: 'A', name: 'A', date: '2026-12-01', startedAt: 1, finishedAt: 2, durationSec: 1, exercises: [l], emoms: [], note: 'плечо' }
+    const [h] = exerciseHistory([w], 'squat-goblet')
+    expect(h).toMatchObject({ weight: 60, value: 8, note: 'плечо' })
+    expect(h.max).toBeCloseTo(66)
+    expect(exerciseHistory([w], 'другое')).toEqual([])
+  })
+  it('блины', () => {
+    expect(platesFor(100, 20, PLATES)).toEqual({ side: [25, 15], rest: 0 })
+    expect(platesFor(72.5, 20, PLATES)).toEqual({ side: [25, 1.25], rest: 0 })
+    expect(platesFor(80, 20, [25, 15])).toEqual({ side: [15, 15], rest: 0 })
+    expect(platesFor(20, 20, PLATES)).toEqual({ side: [], rest: 0 })
+    expect(platesFor(15, 20, PLATES)).toBeNull()
+    expect(platesFor(63, 20, [20, 1.25])).toEqual({ side: [20, 1.25], rest: 0.5 })
+    expect(platesFor(60, 20, [])).toEqual({ side: [], rest: 40 })
+  })
+})
+
+describe('обмен ссылками', () => {
+  let n = 0
+  const uid = () => `u${n++}`
+  const code = (url: string) => url.slice(BOT_LINK.length)
+  it('тренировка доезжает целиком и остаётся в пределах ссылки', async () => {
+    const own = { id: 'мой', name: 'Жим одной рукой у стены', muscle: 'chest', target: TARGETS.chest[1], mechanic: 'isolation', equipment: 'cable', type: 'reps_per_side' } as const
+    const lib = LIBRARY.filter((_, i) => i % 12 === 0).slice(0, 10)
+    const p: Plan = { id: 'x', name: 'Грудь и трицепс, тяжёлая', archived: false, createdAt: 0, blocks: [
+      ...lib.map((e, i) => P.singleBlock(`b${i}`, toPlanExercise(e, `e${i}`, 10 + i * 2.5))),
+      P.singleBlock('bo', toPlanExercise({ ...own, en: '', family: own.id }, 'eo', 12)), program.B.find((b) => b.kind === 'emom')!,
+    ] }
+    const url = (await planLink(p, [own]))!
+    expect(code(url)).toMatch(/^[\w-]+$/)
+    expect(code(url).length).toBeLessThanOrEqual(LINK_MAX)
+    const got = (await readLink(code(url))) as SharedPlan
+    const d = addShared(defaultData(), got, 'new', uid, 5)
+    expect(d.custom).toHaveLength(1)
+    expect(d.custom[0]).toMatchObject({ name: own.name, target: own.target, equipment: 'cable', type: 'reps_per_side' })
+    const [mine] = d.plans
+    expect(P.exercisesOf(mine.blocks).map((e) => e.ladder[0].weight)).toEqual(P.exercisesOf(p.blocks).map((e) => e.ladder[0].weight))
+    expect(mine.blocks.at(-1)).toMatchObject({ kind: 'emom' })
+    expect(parseData(serialize(d)).ok).toBe(true)
+    // Второй раз то же упражнение не плодится.
+    expect(addShared(d, got, 'new2', uid, 6).custom).toHaveLength(1)
+  })
+  it('прежние тренировки с лестницей вариантов тоже передаются', async () => {
+    for (const id of ['A', 'B'] as const) {
+      const got = (await readLink(code((await planLink(plan(id), []))!))) as SharedPlan
+      expect(parseData(serialize(addShared(defaultData(), got, 'n', uid, 1))).ok).toBe(true)
+    }
+  })
+  it('огромная тренировка честно не помещается', async () => {
+    const big = { ...plan('A'), blocks: Array.from({ length: 60 }, (_, i) => P.singleBlock(uid(), toPlanExercise({ ...LIBRARY[0], id: uid(), name: `Своё ${Math.random()} ${i}` }, uid()))) }
+    expect(await planLink(big, [])).toBeNull()
+  })
+  it('испорченные и чужие ссылки отвергаются', async () => {
+    const forge = async (kind: string, x: unknown) => kind + (await encode(JSON.stringify(x))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+    for (const c of ['', 'p', 'pмусор', 'hello', await forge('p', ['A', [3, 90, [['bench-press', 8, 1e9, 1]]]]), await forge('p', ['A', [3, 90, [[['X', 99, 0, 0, 0, 0], 8, 12, 1]]]]),
+      await forge('s', ['id', 'Имя', '2026-12-22', 1, 1, 1]), await forge('s', ['<b>', 'Имя', '2026-12-21', 1, 1, 1]), await forge('s', ['id', 'Имя', '2026-12-21', -1, 1, 1])])
+      expect(await readLink(c)).toBeNull()
+  })
+  it('счёт недели', async () => {
+    const s = weekScore([], '2026-12-22')
+    expect(s).toEqual({ week: '2026-12-21', workouts: 0, kg: 0, records: 0 })
+    const f = { id: 'abc', name: 'Рома', week: s.week, workouts: 3, kg: 12400, records: 2 }
+    expect(((await readLink(code(await scoreLink(f)))) as SharedScore).friend).toEqual(f)
+    const list = addScore([], f)
+    expect(addScore(list, { ...f, workouts: 2 })).toBe(list)
+    expect(addScore(list, { ...f, week: '2026-12-14', workouts: 9 })).toBe(list)
+    expect(addScore(list, { ...f, workouts: 4 })).toHaveLength(1)
+    expect(ranking([f, { ...f, id: 'x', workouts: 5 }, { ...f, id: 'y', week: '2026-12-14' }], s.week).map((x) => x.id)).toEqual(['x', 'abc'])
   })
 })

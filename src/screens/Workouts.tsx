@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { AdviceBanner } from '../components/AdviceBanner'
-import { ExerciseBrowser, ExerciseInfo } from '../components/Exercises'
+import { ExerciseBrowser, ExerciseInfo, ExerciseSheet } from '../components/Exercises'
 import { MuscleIcon } from '../components/Figure'
+import { useSharePlan } from '../components/Friends'
 import { MuscleWheel } from '../components/MuscleWheel'
 import { Confirm, Icon, Modal, PageHeader, Section, Stat } from '../components/ui'
 import { dayNumber, weekNumber, weekStart } from '../lib/date'
 import { plural, range, unit, weightLabel } from '../lib/format'
-import { MUSCLE_LABEL } from '../lib/library'
+import { MUSCLE_LABEL, type ExerciseRef } from '../lib/library'
 import { duplicatePlan, exercisesOf, lastDone, minutesOf, newPlan, patchPlan, plannedSets, plansInOrder, setsOf } from '../lib/plans'
 import { hasContent } from '../lib/session'
 import { adviceFor, currentVariant } from '../lib/training'
@@ -158,6 +159,7 @@ function PlanMenu({ plan, onClose, onDeleted }: { plan: Plan; onClose: () => voi
   const { update, notify } = useStore()
   const { openPage } = useNav()
   const [deleting, setDeleting] = useState(false)
+  const sharePlan = useSharePlan()
   if (deleting)
     return (
       <Confirm title="Удалить тренировку?" danger yes="Удалить" text={`«${plan.name}» исчезнет из списка. Выполненные тренировки останутся в журнале. Если она ещё пригодится, лучше убрать её в архив.`}
@@ -167,6 +169,7 @@ function PlanMenu({ plan, onClose, onDeleted }: { plan: Plan; onClose: () => voi
     <Modal title={plan.name} onClose={onClose}>
       <div className="grid gap-2">
         <button type="button" className="btn" onClick={() => { onClose(); openPage({ edit: plan.id }) }}>Редактировать</button>
+        <button type="button" className="btn" disabled={!hasContent(plan.blocks)} onClick={() => { void sharePlan(plan); onClose() }}><Icon name="share" size={18} /> Поделиться ссылкой</button>
         <button type="button" className="btn" onClick={() => { update((d) => ({ ...d, plans: [...d.plans, duplicatePlan(plan, () => crypto.randomUUID(), Date.now())] })); notify('Копия создана'); onClose() }}>Создать копию</button>
         <button type="button" className="btn" onClick={() => { update((d) => ({ ...d, plans: patchPlan(d.plans, plan.id, (p) => ({ ...p, archived: !p.archived })) })); notify(plan.archived ? 'Тренировка возвращена' : 'Тренировка в архиве'); onClose() }}>{plan.archived ? 'Вернуть из архива' : 'В архив'}</button>
         <button type="button" className="btn btn-danger" onClick={() => setDeleting(true)}><Icon name="trash" size={18} /> Удалить</button>
@@ -181,6 +184,7 @@ export function PlanScreen({ id, onBack }: { id: string; onBack: () => void }) {
   const { openPage, startWorkout, resumeWorkout } = useNav()
   const note = usePlanNote()
   const [menu, setMenu] = useState(false)
+  const [open, setOpen] = useState<ExerciseRef | null>(null)
   const p = data.plans.find((x) => x.id === id)
   if (!p) return <PageHeader title="Тренировка удалена" onBack={onBack} />
   const ready = hasContent(p.blocks)
@@ -200,16 +204,17 @@ export function PlanScreen({ id, onBack }: { id: string; onBack: () => void }) {
       {advised.map(({ b, e }) => <AdviceBanner key={e.id} ex={e} blockId={b.id} blockRest={b.restSec} showName />)}
       <Section title="Упражнения" aside={<button type="button" className="btn btn-quiet -my-2 px-3 text-sm text-dim" onClick={() => openPage({ edit: p.id })}>Изменить <Icon name="right" size={16} /></button>}>
         <div className="space-y-3">
-          {p.blocks.map((b) => <BlockView key={b.id} block={b} />)}
+          {p.blocks.map((b) => <BlockView key={b.id} block={b} onOpen={setOpen} />)}
           {!p.blocks.length && <button type="button" className="btn w-full" onClick={() => openPage({ edit: p.id })}><Icon name="plus" size={18} /> Добавить упражнения</button>}
         </div>
       </Section>
       {menu && <PlanMenu plan={p} onClose={() => setMenu(false)} onDeleted={onBack} />}
+      {open && <ExerciseSheet exercise={open} onClose={() => setOpen(null)} />}
     </>
   )
 }
 
-const BlockView = ({ block: b }: { block: Block }) => (
+const BlockView = ({ block: b, onOpen }: { block: Block; onOpen: (e: ExerciseRef) => void }) => (
   <div className="card p-4">
     {b.kind === 'emom' ? (
       <>
@@ -224,10 +229,11 @@ const BlockView = ({ block: b }: { block: Block }) => (
           {b.exercises.map((e) => {
             const v = currentVariant(e)
             return (
-              <li key={e.id} className="flex items-center gap-3">
+              <li key={e.id}><button type="button" className="flex min-h-12 w-full items-center gap-3 text-left" onClick={() => onOpen({ id: v.id, name: v.name, muscle: e.muscle, type: v.type })}>
                 <MuscleIcon muscle={e.muscle} />
                 <div className="min-w-0"><div className="leading-snug font-semibold">{v.name}</div><div className="text-sm text-dim">{b.rounds} × {range(v.min, v.max)} {unit(v.type)} · {weightLabel(v.weight)}</div></div>
-              </li>
+                <span className="ml-auto text-dim"><Icon name="right" size={18} /></span>
+              </button></li>
             )
           })}
         </ul>

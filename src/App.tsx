@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Toasts } from './components/Celebration'
+import { Incoming } from './components/Friends'
 import { Sheet } from './components/Sheets'
 import { Icon, SlidingPill, type IconName } from './components/ui'
 import { useToday } from './lib/hooks'
@@ -180,6 +181,7 @@ export function App() {
       {summary && !(training && data.active) && (
         <Summary workout={summary} onClose={() => { setSummaryId(null); go('home') }} />
       )}
+      <Incoming />
       <Toasts />
     </NavContext>
   )

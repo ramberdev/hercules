@@ -1,4 +1,5 @@
 import type { AppData } from '../types'
+import { addScore } from './friends'
 import { parseData } from './storage'
 
 /**
@@ -60,6 +61,8 @@ export const merge = (newer: AppData, older: AppData): AppData => {
     steps: { ...older.steps, ...newer.steps },
     sleep: { ...older.sleep, ...newer.sleep },
     water: { ...older.water, ...newer.water },
+    exerciseNotes: { ...older.exerciseNotes, ...newer.exerciseNotes },
+    friends: newer.friends.reduce(addScore, older.friends),
     measures: Object.fromEntries(Object.keys(newer.measures).map((k) => {
       const id = k as keyof AppData['measures']
       return [id, { ...older.measures[id], ...newer.measures[id] }]

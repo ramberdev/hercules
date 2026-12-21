@@ -1,13 +1,12 @@
-import { useId, useMemo, useState } from 'react'
-import { formatDate } from '../lib/date'
-import { num, unit, weightLabel } from '../lib/format'
+import { useMemo, useState } from 'react'
 import {
-  asLibrary, EQUIPMENT, EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, MECHANIC_LABEL, MUSCLE_IDS, MUSCLE_LABEL, NO_FILTER, TARGETS, toPlanExercise, type Filter,
+  asLibrary, EQUIPMENT, EQUIPMENT_IDS, filterExercises, groupExercises, isWeighted, LIBRARY, MECHANIC_LABEL, MUSCLE_IDS, MUSCLE_LABEL, NO_FILTER, TARGETS, toPlanExercise, type ExerciseRef, type Filter,
 } from '../lib/library'
 import { patchPlan, singleBlock, syncCustom } from '../lib/plans'
-import { lastLog, personalRecords, workSets } from '../lib/training'
+import { lastLog, workSets } from '../lib/training'
 import { useStore } from '../store'
 import type { AppData, CustomExercise, Equipment, ExerciseType, LibraryExercise, Muscle } from '../types'
+import { ExerciseHistory } from './ExerciseHistory'
 import { MuscleIcon } from './Figure'
 import { Confirm, Field, Icon, Modal, Segmented } from './ui'
 
@@ -180,9 +179,7 @@ export function ExerciseForm({ exercise, name = '', onClose, onSaved }: { exerci
 export function ExerciseInfo({ exercise: e, onClose }: { exercise: LibraryExercise; onClose: () => void }) {
   const { data, update, notify } = useStore()
   const [mode, setMode] = useState<'plan' | 'edit' | 'delete' | null>(null)
-  const heading = useId()
   const own = data.custom.find((c) => c.id === e.id)
-  const records = personalRecords(data.workouts).filter((r) => r.key.split('|')[1] === e.id)
   const plans = data.plans.filter((p) => !p.archived)
   if (mode === 'edit' && own) return <ExerciseForm exercise={own} onClose={onClose} />
   if (mode === 'delete')
@@ -207,20 +204,13 @@ export function ExerciseInfo({ exercise: e, onClose }: { exercise: LibraryExerci
   return (
     <Modal title={e.name} onClose={onClose}>
       <div className="space-y-3">
+        <ExerciseHistory exercise={e} />
         <dl className="card divide-y divide-line px-4">
           {[
             ['Группа мышц', MUSCLE_LABEL[e.muscle]], ['Целевая мышца', e.target], ['Тип движения', MECHANIC_LABEL[e.mechanic]],
             ['Нагрузка', isWeighted(e) ? 'С весом' : 'Без веса'], ['Снаряд', EQUIPMENT[e.equipment].label],
           ].map(([k, v]) => <div key={k} className="flex min-h-12 items-center justify-between gap-3"><dt className="text-dim">{k}</dt><dd className="text-right font-medium">{v}</dd></div>)}
         </dl>
-        {records.length > 0 && (
-          <section className="card p-4" aria-labelledby={heading}>
-            <h3 id={heading} className="h2 mb-2">Лучшие подходы</h3>
-            <ul className="space-y-1">
-              {records.map((r) => <li key={r.key} className="flex justify-between gap-3"><span>{weightLabel(r.weight)} × <b>{num(r.value)}</b> {unit(r.type)}</span><span className="text-sm text-dim">{formatDate(r.date)}</span></li>)}
-            </ul>
-          </section>
-        )}
         <button type="button" className="btn btn-main h-14 w-full text-lg" disabled={!plans.length} onClick={() => setMode('plan')}>{plans.length ? 'Добавить в тренировку' : 'Сначала создай тренировку'}</button>
         {own && (
           <div className="grid grid-cols-2 gap-2">
@@ -232,3 +222,8 @@ export function ExerciseInfo({ exercise: e, onClose }: { exercise: LibraryExerci
     </Modal>
   )
 }
+
+/** То же без кнопок правки: открывается из тренировки и рекордов. */
+export const ExerciseSheet = ({ exercise: e, onClose }: { exercise: ExerciseRef; onClose: () => void }) => (
+  <Modal title={e.name} onClose={onClose}><ExerciseHistory exercise={e} /></Modal>
+)

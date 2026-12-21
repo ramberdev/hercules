@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Bars, type BarItem } from '../components/Charts'
+import { ExerciseSheet } from '../components/Exercises'
 import { Figure } from '../components/Figure'
+import { FriendsCard } from '../components/Friends'
 import { Bar, Card, Icon, Modal, Ring, Rings, Segmented, Stat, type IconName } from '../components/ui'
 import { addDays, formatDate } from '../lib/date'
 import { num, plural, unit, weightLabel } from '../lib/format'
 import { formatMinutes, insights, periodStats, sleepBank, sleepScore, sleepVerdict, type Insight } from '../lib/health'
 import { useToday } from '../lib/hooks'
 import { activeStreak, heatmap, type HeatCell } from '../lib/stats'
-import { MUSCLE_IDS, MUSCLE_LABEL } from '../lib/library'
+import { MUSCLE_IDS, MUSCLE_LABEL, type ExerciseRef } from '../lib/library'
 import { personalRecords } from '../lib/training'
 import { useNav } from '../nav'
 import { useStore } from '../store'
@@ -77,6 +79,7 @@ export function StatsScreen() {
         </div>
         <Muscles sets={p.muscles} />
       </Card>
+      <FriendsCard />
       <SleepCard today={today} />
       <HeatCard today={today} />
       <RecordsCard />
@@ -280,6 +283,7 @@ const HeatCard = ({ today }: { today: string }) => {
 const RecordsCard = () => {
   const { data } = useStore()
   const today = useToday()
+  const [open, setOpen] = useState<ExerciseRef | null>(null)
   const records = personalRecords(data.workouts)
   return (
     <Card title="Личные рекорды">
@@ -288,17 +292,17 @@ const RecordsCard = () => {
       ) : (
         <ul className="divide-y divide-line">
           {records.map((r) => (
-            <li key={r.key} className="flex items-center justify-between gap-3 py-2.5">
+            <li key={r.key}><button type="button" className="flex w-full items-center justify-between gap-3 py-2.5 text-left" onClick={() => setOpen({ id: r.key.split('|')[1], name: r.name, type: r.type, muscle: 'core' })}>
               <div className="min-w-0">
                 <div className="font-medium">{r.name}</div>
                 <div className="text-sm text-dim">{weightLabel(r.weight)} · {formatDate(r.date)}{r.date > addDays(today, -7) && <span className="font-semibold text-green"> · новый</span>}</div>
               </div>
               <div className="shrink-0 text-right"><span className="big text-2xl">{r.value}</span><div className="text-sm text-dim">{unit(r.type)}</div></div>
-            </li>
+            </button></li>
           ))}
         </ul>
       )}
+      {open && <ExerciseSheet exercise={open} onClose={() => setOpen(null)} />}
     </Card>
   )
 }
-

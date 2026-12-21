@@ -1,15 +1,18 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { NoteField, setWorkoutNote } from '../components/Note'
+import { RecordCard } from '../components/RecordCard'
 import { Icon } from '../components/ui'
 import { VolumeStats, WorkoutDetails } from '../components/WorkoutDetails'
 import { formatDate } from '../lib/date'
 import { useLeave } from '../lib/motion'
 import { useBack } from '../lib/telegram'
-import { recordDetail, recordsBroken, recordText } from '../lib/training'
+import { recordDetail, recordsBroken, recordText, type RecordEntry } from '../lib/training'
 import { useStore } from '../store'
 import type { CompletedWorkout } from '../types'
 
 export function Summary({ workout: w, onClose }: { workout: CompletedWorkout; onClose: () => void }) {
-  const { data } = useStore()
+  const { data, update } = useStore()
+  const [card, setCard] = useState<RecordEntry | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useLeave(root, 'screen')
   useBack(onClose)
@@ -29,16 +32,21 @@ export function Summary({ workout: w, onClose }: { workout: CompletedWorkout; on
             <h2 className="h2 text-green">Новые рекорды</h2>
             <ul className="mt-2 space-y-1">
               {records.map((r) => (
-                <li key={r.key}>{recordText(r.family, r.name, r.type, r.value)} <span className="text-sm text-dim">{recordDetail(r.family, r.name, r.type)}</span></li>
+                <li key={r.key} className="flex items-center justify-between gap-3">
+                  <span>{recordText(r.family, r.name, r.type, r.value)} <span className="text-sm text-dim">{recordDetail(r.family, r.name, r.type)}</span></span>
+                  <button type="button" className="grid size-12 shrink-0 place-items-center" aria-label={`Карточка рекорда: ${r.name}`} onClick={() => setCard(r)}><Icon name="share" size={20} /></button>
+                </li>
               ))}
             </ul>
           </div>
         )}
         <div className="card p-4"><WorkoutDetails workout={w} /></div>
+        <div className="card p-4"><NoteField label="Заметка к тренировке" value={w.note} placeholder="Например, болело плечо" onChange={(t) => update((d) => setWorkoutNote(d, w.id, t))} /></div>
         <div className="sticky bottom-4 mt-auto">
           <button type="button" className="btn btn-main h-16 w-full text-lg" onClick={onClose}>На главный</button>
         </div>
       </div>
+      {card && <RecordCard record={card} onClose={() => setCard(null)} />}
     </div>
   )
 }

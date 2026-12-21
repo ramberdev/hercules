@@ -3,6 +3,7 @@ import { num } from '../lib/format'
 import { scrollBehavior } from '../lib/motion'
 import { hapticTick } from '../lib/telegram'
 import { useStore } from '../store'
+import { PlatesPanel } from './Plates'
 import { Modal, NumberInput } from './ui'
 
 const ROW = 44
@@ -129,12 +130,14 @@ interface WheelSheetProps {
   title: string
   fields: WheelField[]
   hint?: string
+  /** первое поле — вес штанги: показать, какие блины вешать */
+  barbell?: boolean
   onSave: (values: number[]) => void
   onClose: () => void
 }
 
 /** Нижняя панель с барабанами. Значения применяются по «Готово». */
-export const WheelSheet = ({ title, fields, hint, onSave, onClose }: WheelSheetProps) => {
+export const WheelSheet = ({ title, fields, hint, barbell, onSave, onClose }: WheelSheetProps) => {
   const [values, setValues] = useState(() => fields.map((f) => f.value))
   const [typing, setTyping] = useState(false)
   // Два барабана веса сообщают о себе порознь, поэтому правим последнее состояние, а не снимок рендера.
@@ -162,6 +165,7 @@ export const WheelSheet = ({ title, fields, hint, onSave, onClose }: WheelSheetP
           </div>
         )}
       </div>
+      {barbell && <PlatesPanel weight={values[0]} />}
       {hint && <p className="mt-3 px-2 text-sm text-dim">{hint}</p>}
       <button type="button" className="btn btn-main mt-3 h-14 w-full text-lg" onClick={() => { onSave(values); onClose() }}>Готово</button>
       <button type="button" className="btn btn-quiet mt-1 w-full text-dim" onClick={() => setTyping(!typing)}>{typing ? 'Выбрать прокруткой' : 'Ввести числом'}</button>
