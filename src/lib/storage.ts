@@ -10,11 +10,12 @@ export const STORAGE_KEY = `neon-gym${accountId && `-tg${accountId}`}`
 export const CURRENT_VERSION = 4
 
 export const defaultSettings = (): Settings => ({
-  trainingDays: [1, 3, 5],
+  trainingDays: [],
   stepsMin: 8000,
   stepsGoal: 10000,
   startWeight: 120,
   loseKg: 10,
+  unset: ['startWeight', 'loseKg'],
   sleepGoalMin: 480,
   activityGoalMin: 30,
   waterGoalMl: 2500,
@@ -59,7 +60,7 @@ function fromV1(d: any): Json {
     ...d,
     version: 2,
     program: { A: blocks(d.program.A), B: blocks(d.program.B) },
-    settings: { ...fresh.settings, ...d.settings },
+    settings: { ...fresh.settings, unset: [], ...d.settings },
     workouts: d.workouts.map((w: any) => ({
       ...w,
       exercises: w.exercises.map((e: any) => ({ ...withMuscle(e), sets: e.sets.map((x: any) => ({ kind: 'work', weight: e.weight, ...x })) })),

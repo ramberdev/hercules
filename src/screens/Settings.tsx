@@ -4,7 +4,7 @@ import { toKey } from '../lib/date'
 import { canVibrate, signal } from '../lib/feedback'
 import { num, plural } from '../lib/format'
 import { PLATES } from '../lib/plates'
-import { defaultData, parseData, type PhotoFile } from '../lib/storage'
+import { parseData, type PhotoFile } from '../lib/storage'
 import { useStore } from '../store'
 import type { AppData, Settings } from '../types'
 import { listPhotos, replacePhotos } from '../lib/photos'
@@ -41,13 +41,16 @@ const CloudNote = ({ cloud }: { cloud: CloudSync }) => {
 }
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { data, update, notify, cloud } = useStore()
+  const { data, update, wipe, notify, cloud } = useStore()
   const [imported, setImported] = useState<{ data: AppData; photos: PhotoFile[] } | null>(null)
   const [resetStep, setResetStep] = useState(0)
   const file = useRef<HTMLInputElement>(null)
   const addIcon = useHomeIcon(() => notify('Иконка на экране телефона'))
   const s = data.settings
   const set = (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
+
+  const setGoal = (key: 'startWeight' | 'loseKg', n: number) => set({ [key]: n, unset: s.unset?.filter((k) => k !== key) })
+  const goal = (key: 'startWeight' | 'loseKg') => (s.unset?.includes(key) ? null : s[key])
 
   const download = async () => {
     const photos = (await listPhotos().catch(() => [])).map(({ date, src }) => ({ date, src }))
@@ -116,8 +119,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
       <Card title="Цели">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Стартовый вес, кг"><NumberInput label="Стартовый вес, кг" value={s.startWeight} min={20} max={500} decimals onCommit={(n) => set({ startWeight: n })} /></Field>
-          <Field label="Сбросить, кг"><NumberInput label="Сбросить, кг" value={s.loseKg} min={0.5} max={300} decimals onCommit={(n) => set({ loseKg: n })} /></Field>
+          <Field label="Стартовый вес, кг"><NumberInput label="Стартовый вес, кг" value={goal('startWeight')} placeholder="не задан" min={20} max={500} decimals onCommit={(n) => setGoal('startWeight', n)} /></Field>
+          <Field label="Сбросить, кг"><NumberInput label="Сбросить, кг" value={goal('loseKg')} placeholder="не задано" min={0.5} max={300} decimals onCommit={(n) => setGoal('loseKg', n)} /></Field>
           <Field label="Шаги, минимум"><NumberInput label="Шаги, минимум" value={s.stepsMin} min={500} max={100_000} onCommit={(n) => set({ stepsMin: n })} /></Field>
           <Field label="Шаги, цель"><NumberInput label="Шаги, цель" value={s.stepsGoal} min={500} max={100_000} onCommit={(n) => set({ stepsGoal: n })} /></Field>
           <Field label="Сон, часов"><NumberInput label="Сон, часов" value={Math.round(s.sleepGoalMin / 6) / 10} min={1} max={16} decimals onCommit={(n) => set({ sleepGoalMin: Math.round(n * 60) })} /></Field>
@@ -150,7 +153,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <button type="button" className="btn btn-on" onClick={() => void download()}><Icon name="down" size={18} /> Экспорт в файл</button>
           <button type="button" className="btn" onClick={() => file.current?.click()}><Icon name="up" size={18} /> Импорт из файла</button>
           <input ref={file} type="file" accept="application/json,.json" aria-label="Файл для импорта" className="hidden" onChange={(e) => { void read(e.target.files?.[0]); e.target.value = '' }} />
-          <button type="button" className="btn btn-danger" onClick={() => setResetStep(1)}>Сбросить все данные</button>
+          <button type="button" className="btn btn-danger" onClick={() => setResetStep(1)}>Удалить все данные</button>
         </div>
       </Card>
 
@@ -168,13 +171,19 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         />
       )}
       {resetStep === 1 && (
-        <Confirm title="Сбросить все данные?" danger yes="Да, сбросить"
-          text="Удалятся тренировки, вес, замеры, фото, сон, шаги, рекорды, свои тренировки и упражнения. Сначала можно сделать экспорт."
+        <Confirm title="Удалить все данные?" danger yes="Да, удалить"
+          text={`Удалятся тренировки, вес, замеры, фото, сон, шаги, рекорды, заметки, друзья в таблице, свои тренировки и упражнения. Настройки станут исходными.${cloud ? ' Очистятся облако Telegram и все устройства с этим аккаунтом.' : ''} Сначала можно сделать экспорт.`}
           onYes={() => setResetStep(2)} onClose={() => setResetStep(0)} />
       )}
       {resetStep === 2 && (
         <Confirm title="Точно удалить?" danger yes="Удалить навсегда" text="Вернуть данные без файла экспорта будет нельзя."
-          onYes={() => { update(defaultData); void replacePhotos([]).catch(() => {}); setResetStep(0); notify('Данные сброшены') }} onClose={() => setResetStep(0)} />
+          onYes={() => {
+            setResetStep(0)
+            wipe().then(
+              (done) => done ? notify('Всё удалено') : notify('На этом устройстве всё удалено', 'info', 'Облако очистится, когда появится связь'),
+              () => notify('Записи удалены, а фото не удалились', 'error', 'Удали их на экране «Тело»'),
+            )
+          }} onClose={() => setResetStep(0)} />
       )}
     </>
   )

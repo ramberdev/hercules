@@ -91,6 +91,9 @@ export const weightPace = (weights: ByDate, today: string): number | null => {
   return (cov / dev) * 7
 }
 
+/** Цель показываем, только когда человек задал её сам. */
+export const hasWeightGoal = (s: Settings) => !s.unset?.length
+
 export const weightProgress = (weights: ByDate, s: Pick<Settings, 'startWeight' | 'loseKg'>) => {
   const current = latestWeight(weights) ?? s.startWeight
   const lost = s.startWeight - current

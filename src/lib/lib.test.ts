@@ -12,7 +12,7 @@ import * as P from './plans'
 import * as H from './health'
 import * as S from './session'
 import { activeStreak, heatmap, stepsStreak, weekSummary, weightPace, weightProgress, weightSeries } from './stats'
-import { defaultData, loadData, parseData, serialize, STORAGE_KEY } from './storage'
+import { defaultData, defaultSettings, loadData, parseData, serialize, STORAGE_KEY } from './storage'
 import {
   adviceFor, exerciseHistory, oneRepMax, goalFor, isNewRecord, personalRecords, recordDetail, recordsBroken, recordText, setsByMuscle, workoutVolume,
 } from './training'
@@ -395,7 +395,7 @@ describe('активность и период', () => {
     expect(H.dayActivity(d, '2026-12-17')).toMatchObject({ minutes: 90, kcal: 500 + 350 })
   })
   it('сравнивает период с предыдущим', () => {
-    const d = { ...defaultData(), workouts: [workout('2026-12-08', [log([10])]), workout('2026-12-16', [log([20])])], steps: { '2026-12-08': 5000, '2026-12-16': 10_000 } }
+    const d = { ...defaultData(), settings: { ...defaultSettings(), trainingDays: [1, 3, 5] }, workouts: [workout('2026-12-08', [log([10])]), workout('2026-12-16', [log([20])])], steps: { '2026-12-08': 5000, '2026-12-16': 10_000 } }
     expect(H.periodStats(d, '2026-12-17', 7)).toMatchObject({ planned: 3, avgSteps: 10_000, tonnage: 380, from: '2026-12-11' })
     const titles = H.insights(d, '2026-12-17', 7).map((i) => i.title)
     expect(titles).toEqual(['Шагов достаточно', 'Тоннаж растёт', 'Тренировок меньше плана'])
@@ -532,6 +532,13 @@ describe('хранение', () => {
     expect(parseData(JSON.stringify({ ...defaultData(), weights: { '2026-13-01': 1 } })).ok).toBe(false)
     expect(parseData(JSON.stringify({ ...defaultData(), workouts: [{ id: 'x' }] })).ok).toBe(false)
   })
+  it('в чистом аккаунте нет чужих целей, а в старых данных цель остаётся', () => {
+    expect(defaultData().settings).toMatchObject({ trainingDays: [], unset: ['startWeight', 'loseKg'] })
+    const old = defaultData()
+    delete old.settings.unset
+    const res = parseData(serialize(old))
+    expect(res.ok && res.data.settings.unset).toBeUndefined()
+  })
   it('сохраняет копию нечитаемых данных', () => {
     const m = new Map([[STORAGE_KEY, 'мусор']])
     const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } as unknown as Storage
@@ -645,6 +652,67 @@ describe('облако Telegram', () => {
     await b.sync.sync(true)
     const c = device(kv); await c.sync.sync()
     expect(c.data.steps).toEqual({ '2026-12-05': 5 })
+  })
+  describe('полная очистка', () => {
+    const erase = (d: ReturnType<typeof device>) => { d.data = defaultData(); return d.sync.wipe() }
+    const two = async () => {
+      const kv = cloudKV(), a = device(kv), b = device(kv)
+      a.edit(steps('2026-12-01', 1000)); await a.sync.sync(); await b.sync.sync()
+      return { kv, a, b }
+    }
+    it('правка с другого устройства не возвращает удалённое', async () => {
+      const { kv, a, b } = await two()
+      b.edit(steps('2026-12-02', 2000)); await b.sync.sync()
+      kv.m.set('main_старьё'.replace(/[^\w]/g, 'x'), 'x')
+      await erase(a); await b.sync.sync()
+      expect(a.data).toEqual(defaultData())
+      expect(b.data).toEqual(defaultData())
+      expect(kv.m.size).toBe(3)
+      const c = device(kv); await c.sync.sync()
+      expect(c.data).toEqual(defaultData())
+    })
+    it('неотправленные старые записи другого устройства выбрасываются, новая тренировка остаётся', async () => {
+      const { kv, a, b } = await two()
+      kv.broken = true
+      b.edit(steps('2026-12-02', 2000)); await b.sync.sync()
+      kv.broken = false
+      await erase(a)
+      const active = S.startSession(plan('A'), [], Date.now() + 1000, 's')
+      b.edit((x) => ({ ...x, active }))
+      await b.sync.sync(); await b.sync.sync(); await a.sync.sync()
+      expect(b.data).toEqual({ ...defaultData(), active })
+      expect(a.data.steps).toEqual({})
+      expect(a.data.active?.id).toBe('s')
+    })
+    it('без связи очистка дожидается её и переживает перезапуск', async () => {
+      const { kv, a, b } = await two()
+      kv.broken = true
+      await erase(a)
+      expect(a.sync.getStatus().state).toBe('error')
+      kv.broken = false
+      b.edit(steps('2026-12-03', 3000)); await b.sync.sync()
+      const again = device(kv, a.data, a.memory)
+      again.edit(steps('2026-12-09', 9)); await again.sync.sync(); await b.sync.sync()
+      expect(again.data.steps).toEqual({ '2026-12-09': 9 })
+      expect(b.data.steps).toEqual({ '2026-12-09': 9 })
+    })
+    it('очистка посреди сверки не проигрывает ей', async () => {
+      const { a, b } = await two()
+      b.edit(steps('2026-12-02', 2000)); await b.sync.sync()
+      a.edit(steps('2026-12-03', 3000))
+      const running = a.sync.sync()
+      await Promise.resolve()
+      void erase(a); await running
+      await new Promise((r) => setTimeout(r, 200)); await a.sync.sync(); await b.sync.sync()
+      expect(a.data).toEqual(defaultData())
+      expect(b.data).toEqual(defaultData())
+    })
+    it('повреждённое облако тоже очищается', async () => {
+      const { kv, a } = await two()
+      kv.m.set('meta', '{'); await erase(a)
+      expect(a.sync.getStatus().state).toBe('saved')
+      expect(kv.m.size).toBe(3)
+    })
   })
   it('законченная тренировка не воскресает при слиянии', () => {
     const active = S.startSession(plan('A'), [], 1, 's')

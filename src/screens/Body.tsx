@@ -7,7 +7,7 @@ import { num, plural, signed } from '../lib/format'
 import { lastEntry, MEASURE_IDS, MEASURES } from '../lib/health'
 import { useToday } from '../lib/hooks'
 import { addPhoto, removePhoto, shrinkImage, usePhotos, type Photo } from '../lib/photos'
-import { weightPace, weightProgress, weightSeries } from '../lib/stats'
+import { hasWeightGoal, weightPace, weightProgress, weightSeries } from '../lib/stats'
 import { useNav } from '../nav'
 import { useStore } from '../store'
 import type { MeasureId } from '../types'
@@ -21,7 +21,7 @@ const ago = (date: string, today: string) => {
 
 export function BodyScreen() {
   const { data } = useStore()
-  const { openSheet } = useNav()
+  const { openSheet, openPage } = useNav()
   const today = useToday()
   const [detail, setDetail] = useState<'weight' | MeasureId | null>(null)
   const weight = lastEntry(data.weights)
@@ -47,11 +47,16 @@ export function BodyScreen() {
         {tile('weight', 'Вес', 'кг', weight, data.weights, 'var(--color-clay)')}
         {tile('waist', 'Талия', 'см', waist, data.measures.waist, 'var(--color-green)')}
       </div>
-      <Card title="Цель по весу" aside={`${num(p.goal)} кг`}>
+      {!hasWeightGoal(data.settings) ? (
+        <Card title="Цель по весу">
+          <p className="text-dim">Пока не задана.</p>
+          <button type="button" className="btn mt-3 w-full" onClick={() => openPage('settings')}>Задать в настройках</button>
+        </Card>
+      ) : <Card title="Цель по весу" aside={`${num(p.goal)} кг`}>
         <p className="mb-3"><span className="big text-2xl">{signed(-p.lost)} кг</span> <span className="text-dim">из {num(data.settings.loseKg)}</span></p>
         <Bar ratio={p.ratio} label="Прогресс к цели по весу" />
         <p className="mt-2 text-sm text-dim">{pace === null ? 'Темп появится после недели взвешиваний.' : <>Темп за 3 недели: <span className="font-semibold text-ink">{signed(pace, 2)} кг/нед</span></>}</p>
-      </Card>
+      </Card>}
 
       <Section title="Обхваты">
         <div className="card p-4">
@@ -131,7 +136,7 @@ const Detail = ({ id, onClose, onAdd }: { id: 'weight' | MeasureId; onClose: () 
           <>
             <div className="card p-4">
               <Suspense fallback={<div className="h-56" />}>
-                <TrendChart points={points} unit={unit} average={isWeight} goal={isWeight ? data.settings.startWeight - data.settings.loseKg : undefined} />
+                <TrendChart points={points} unit={unit} average={isWeight} goal={isWeight && hasWeightGoal(data.settings) ? data.settings.startWeight - data.settings.loseKg : undefined} />
               </Suspense>
             </div>
             <ul className="card divide-y divide-line px-4">

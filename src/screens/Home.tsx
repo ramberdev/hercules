@@ -115,6 +115,7 @@ const PlansCard = ({ date, today }: { date: string; today: string }) => {
   const note = usePlanNote()
   const done = data.workouts.filter((w) => w.date === date)
   const trainingDay = data.settings.trainingDays.includes(weekday(date))
+  const anyDay = !data.settings.trainingDays.length
   const isToday = date === today
   const plans = plansInOrder(data.plans, data.workouts)
   const first = plans[0]
@@ -124,8 +125,8 @@ const PlansCard = ({ date, today }: { date: string; today: string }) => {
   const title = data.active && isToday
     ? `«${data.active.name}» на паузе`
     : done.length ? `Готово: ${done.map((w) => w.name).join(', ')}`
-    : date < today ? (trainingDay ? 'Тренировки не было' : 'День отдыха')
-    : trainingDay ? 'По плану тренировка' : 'День отдыха'
+    : date < today ? (trainingDay || anyDay ? 'Тренировки не было' : 'День отдыха')
+    : trainingDay ? 'По плану тренировка' : anyDay ? 'Можно потренироваться' : 'День отдыха'
 
   return (
     <Section title="Тренировка" aside={<button type="button" className="btn btn-quiet -my-2 px-3 text-sm text-dim" onClick={() => goTo('workouts')}>Все <Icon name="right" size={16} /></button>}>
@@ -201,7 +202,7 @@ const WeekCard = ({ today }: { today: string }) => {
   return (
     <Card title="Итог недели" aside={`${formatDate(w.from, short)} – ${formatDate(w.to, short)}`}>
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-        <Stat label="тренировки" value={`${w.workouts}/${w.planned}`} />
+        <Stat label="тренировки" value={w.planned ? `${w.workouts}/${w.planned}` : String(w.workouts)} />
         <Stat label="шагов в среднем" value={w.avgSteps === null ? '—' : num(w.avgSteps)} />
         <Stat label="вес за неделю" value={w.weightChange === null ? '—' : `${signed(w.weightChange)} кг`} />
         <Stat label={plural(w.records.length, ['рекорд', 'рекорда', 'рекордов'])} value={w.records.length} />

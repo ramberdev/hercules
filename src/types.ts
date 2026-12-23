@@ -196,6 +196,8 @@ export interface Settings {
   stepsGoal: number
   startWeight: number
   loseKg: number
+  /** какие части цели по весу человек ещё не указал: до этого числа выше ничего не значат */
+  unset?: ('startWeight' | 'loseKg')[]
   sleepGoalMin: number
   activityGoalMin: number
   waterGoalMl: number

@@ -1,6 +1,6 @@
 import type { AppData } from '../types'
 import { addScore } from './friends'
-import { parseData } from './storage'
+import { defaultData, parseData } from './storage'
 
 /**
  * Синхронизация с облаком Telegram: до 1024 записей по 4096 символов на человека.
@@ -20,7 +20,8 @@ const META = 'meta'
 const PARTS = ['main', 'live'] as const
 type PartName = (typeof PARTS)[number]
 interface Part { rev: string; n: number }
-interface Meta { v: 1; rev: string; at: number; main: Part; live: Part }
+/** wipe — когда аккаунт в последний раз очистили: всё, что записано раньше, другие устройства должны выбросить. */
+interface Meta { v: 1; rev: string; at: number; wipe?: number; main: Part; live: Part }
 
 const toBase64 = (bytes: Uint8Array) => {
   let s = ''
@@ -74,9 +75,18 @@ export const merge = (newer: AppData, older: AppData): AppData => {
 export interface LocalSide {
   read: () => AppData
   replace: (fn: (cur: AppData) => AppData) => void
+  /** аккаунт очистили на другом устройстве: здесь надо убрать то, чего в облаке нет */
+  wiped?: (at: number) => void
 }
 /** Что это устройство знает об облаке. dirty — есть правки, которых там ещё нет. */
-interface Known { rev: string | null; dirty: boolean; at: number }
+interface Known {
+  rev: string | null
+  dirty: boolean
+  at: number
+  wipe?: number
+  /** здесь нажали «Удалить всё», но облако ещё не стёрто */
+  wiping?: boolean
+}
 export interface CloudStatus {
   state: 'idle' | 'saving' | 'saved' | 'error'
   at: number | null
@@ -128,6 +138,19 @@ export class CloudSync {
     if (this.status.state !== 'saving') this.setStatus({ ...this.status, state: 'saving' })
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.sync(), 1200)
+  }
+
+  /**
+   * Полная очистка аккаунта. Обычная правка тут не годится: при слиянии с версией другого устройства
+   * удалённое вернулось бы. Намерение запоминается сразу и переживает обрыв связи и перезапуск.
+   */
+  wipe = async (): Promise<void> => {
+    const now = Date.now()
+    this.remember({ dirty: true, at: now, wipe: now, wiping: true })
+    this.setStatus({ state: 'saving', at: this.status.at })
+    // Если уже шла сверка, очистка начнётся следующим проходом: ждём именно её.
+    do await this.sync()
+    while (this.known.wiping && this.status.state !== 'error')
   }
 
   /** Сверка с облаком: сначала забираем чужие правки, потом отправляем свои. */
@@ -187,9 +210,15 @@ export class CloudSync {
     return res.data
   }
 
-  private async run(force: boolean) {
-    let meta = await this.readMeta().catch((e) => { if (force) return null; throw e })
+  private async run(asked: boolean) {
+    const wiping = this.known.wiping
+    const force = asked || !!wiping
+    // Даём React применить очистку, прежде чем читать данные.
+    if (wiping) await new Promise((r) => setTimeout(r, 50))
+    let meta = await this.readMeta().catch((e) => { if (force && e instanceof Broken) return null; throw e })
     if (!force) meta = await this.receive(meta)
+    // Пока читали облако, здесь нажали «Удалить всё»: этот проход уже не нужен, следующий всё сотрёт.
+    if (!wiping && this.known.wiping) return void (this.again = true)
     if (!force && !this.known.dirty) return
 
     this.setStatus({ ...this.status, state: 'saving' })
@@ -197,7 +226,7 @@ export class CloudSync {
     const now = stamp(data)
     const parts = split(data)
     const rev = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-    const next: Meta = { v: 1, rev, at: Date.now(), main: meta?.main ?? { rev, n: 0 }, live: meta?.live ?? { rev, n: 0 } }
+    const next: Meta = { v: 1, rev, at: Date.now(), wipe: Math.max(this.known.wipe ?? 0, meta?.wipe ?? 0), main: meta?.main ?? { rev, n: 0 }, live: meta?.live ?? { rev, n: 0 } }
     for (const name of PARTS) {
       if (meta && !force && now[name] === this.base[name]) continue
       const packed = await encode(parts[name])
@@ -214,9 +243,10 @@ export class CloudSync {
       return
     }
     await this.kv.set(META, JSON.stringify(next))
+    if (wiping) await this.erase(next)
     this.base = now
     const after = stamp(this.local.read())
-    this.remember({ rev, dirty: PARTS.some((p) => after[p] !== now[p]) })
+    this.remember({ rev, dirty: PARTS.some((p) => after[p] !== now[p]), ...(wiping && this.known.wipe === next.wipe && { wiping: false }) })
     if (this.known.dirty) this.again = true
     await this.clean(next, meta).catch(() => {})
   }
@@ -234,14 +264,35 @@ export class CloudSync {
     // Во время чтения указатель мог смениться, поэтому запоминаем актуальный только при совпадении.
     const check = await this.readMeta()
     if (check && check.rev !== meta.rev) return this.receive(check)
-    const { dirty, at } = this.known
+    if (this.known.wiping) return meta
+    const { dirty, at, rev, wipe = 0 } = this.known
     const theirsAt = meta.at
+    const erased = meta.wipe ?? 0
     this.base = stamp(remote)
-    this.remember({ rev: meta.rev })
+    if (erased > wipe && (rev !== null || at < erased)) {
+      // Аккаунт очистили на другом устройстве. Остаются только тренировки, начатые уже после этого.
+      this.remember({ rev: meta.rev, wipe: erased })
+      this.local.wiped?.(erased)
+      this.local.replace((cur) => merge(remote, {
+        ...defaultData(),
+        workouts: cur.workouts.filter((w) => w.startedAt > erased),
+        active: cur.active && cur.active.startedAt > erased ? cur.active : null,
+      }))
+      if (dirty) await new Promise((r) => setTimeout(r, 50))
+      return meta
+    }
+    this.remember({ rev: meta.rev, wipe: Math.max(wipe, erased) })
     this.local.replace((cur) => (!dirty ? remote : at >= theirsAt ? merge(cur, remote) : merge(remote, cur)))
     // Даём React применить данные, прежде чем их читать и отправлять.
     if (dirty) await new Promise((r) => setTimeout(r, 50))
     return meta
+  }
+
+  /** Стирает в облаке всё, кроме только что записанной пустой версии. */
+  private async erase(meta: Meta) {
+    const used = new Set([META, ...PARTS.flatMap((p) => chunkKeys(p, meta[p]))])
+    const old = (await this.kv.keys()).filter((k) => !used.has(k))
+    for (let i = 0; i < old.length; i += 50) await this.kv.remove(old.slice(i, i + 50))
   }
 
   /** Убирает заменённые куски и обломки прерванных записей. Свежие чужие не трогает: их может дописывать другое устройство. */
